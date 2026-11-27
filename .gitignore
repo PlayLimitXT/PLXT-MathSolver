@@ -1,0 +1,25 @@
+# Dependencies / tooling
+node_modules/
+.cache/
+tests/.cache/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Build artefacts (the repository itself is the distributable)
+dist/
+build/
+*.zip
+*.tgz
+
+# Playwright / local browser output
+playwright-report/
+test-results/

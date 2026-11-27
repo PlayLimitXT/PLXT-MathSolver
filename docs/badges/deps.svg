@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="118" height="20" role="img" aria-label="runtime deps: 0">
+  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+  <rect width="118" height="20" rx="3" fill="#555"/>
+  <rect x="95" width="23" height="20" rx="3" fill="#495057"/>
+  <path fill="#495057" d="M95 0h3v20h-3z"/>
+  <rect width="118" height="20" rx="3" fill="url(#s)"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11">
+    <text x="47.6" y="14">runtime deps</text>
+    <text x="106.5" y="14">0</text>
+  </g>
+</svg>

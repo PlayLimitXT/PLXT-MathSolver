@@ -1,0 +1,41 @@
+{
+  "name": "plxt-mathsolver",
+  "version": "1.0.0",
+  "description": "Offline structured math editor and solver with exact, verified step-by-step solutions. 离线结构化数学求解器。",
+  "private": true,
+  "license": "MIT",
+  "keywords": [
+    "math",
+    "solver",
+    "computer-algebra",
+    "latex",
+    "katex",
+    "mathjs",
+    "offline",
+    "education",
+    "typescript-free"
+  ],
+  "homepage": "https://playlimitxt.github.io/Project/PLXT-MathSolver/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PlayLimitXT/PLXT-MathSolver.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PlayLimitXT/PLXT-MathSolver/issues"
+  },
+  "engines": {
+    "node": ">=18",
+    "python": ">=3.10"
+  },
+  "scripts": {
+    "test": "node tests/static-audit.js",
+    "audit": "node tests/static-audit.js",
+    "test:truth": "node tests/run.js && python3 tests/judge.py",
+    "test:e2e": "node tests/e2e.js",
+    "verify": "npm test && npm run test:truth && npm run test:e2e"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  },
+  "dependencies": {}
+}

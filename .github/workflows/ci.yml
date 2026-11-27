@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-audit:
+    name: Syntax, assets, i18n and repository audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # The audit is dependency-free; --ignore-scripts keeps CI fully offline
+      # with respect to browser downloads (full browser suites are opt-in).
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm test
+
+      - name: Upload audit report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-audit-output
+          path: tests/.cache/
+          if-no-files-found: ignore
