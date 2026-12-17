@@ -28,7 +28,9 @@ closed forms, `augment.js` wraps `solve()` again to enrich (never change) the an
 ## Data flow / 数据流
 
 1. The editor maintains a **box tree** (`model.js`): every fraction, radical, power,
-   matrix and hole is a node, not a string.
+   matrix and hole is a node, not a string. Editing retires the previous result; the Solve
+   button is the compute trigger, and the symbolic pipeline runs once per deliberate
+   action.
 2. `rowToExpr()` serialises the tree into a math.js expression. `app.js` chooses an
    intent (solve / simplify / derivative / integral / matrix / …) and calls
    `PLXT.solver.solve({ op, expr, params })`.
@@ -51,9 +53,24 @@ are labelled `numerical`; complete global root searches are labelled `complete`.
 
 ## Exactness strategy / 精确策略
 
-- `exactArithmetic()` evaluates pure arithmetic with BigInt rationals (`0.1+0.2 → 3/10`).
-- Factorials use BigInt (`100!` keeps all 158 digits); long integer literals bypass JS
-  `Number` in the renderer.
+- `exactArithmetic()` evaluates pure arithmetic with BigInt rationals, preserving every
+  digit across large sums, products and cancellation (`0.1+0.2 → 3/10`). Integer
+  factorials within an expression are represented as exact BigInt literals; factorial
+  ratios reduce to a falling product.
+- Factorials are computed with BigInt (`5000!` retains all 16 326 digits). Long integer
+  literals bypass JavaScript `Number` in the renderer.
+- A structural identity layer covers logarithmic and exponential inverses
+  (`log(a)+log(b) → log(a*b)`, `e^(ln a) → a`).
+- Polynomial coefficients are obtained through a direct AST walk using integer
+  convolution. The same engine performs polynomial normal form
+  (`(x+1)^2 → x^2+2*x+1`, `(x^2-1)/(x-1) → x+1`) and provides bounded derivative and
+  simplification paths; a multivariate extension expands polynomials in x, y and z
+  (`(x+y)^2-(x-y)^2 → 4*x*y`). Complexity budgets bound symbolic work on large trees.
+- A quadratic-surd engine operates on the AST to keep radicals in closed form. It
+  denests nested radicals (`sqrt((5-sqrt(21))/2) → (sqrt(7)-sqrt(3))/2`), rationalises
+  denominators (`12/(2*sqrt(6)) → sqrt(6)`) and solves linear systems with radical
+  coefficients by exact Gaussian elimination, including chained equalities. Rewrites are
+  cross-checked numerically before display.
 - `complexExact()` handles principal branches (`ln(-1) → i*pi`, `i^i → exp(-pi/2)`).
 - `polyAllRoots()` (Durand–Kerner) returns the full root set including complex roots,
   each back-substituted in the complex plane before display.

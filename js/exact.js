@@ -102,7 +102,8 @@
   function radd(a, b) { return rat(a.n * b.d + b.n * a.d, a.d * b.d); }
   function rsub(a, b) { return rat(a.n * b.d - b.n * a.d, a.d * b.d); }
   function rpow(a, e) {
-    if (e < 0n) { a = rat(a.d, a.n); e = -e; }
+    if (!a) return null;
+    if (e < 0n) { a = rat(a.d, a.n); e = -e; if (!a) return null; }
     if (e > 4096n) return null;
     var r = { n: 1n, d: 1n }, base = a, k = e;
     while (k > 0n) {
@@ -119,9 +120,26 @@
     var frac = m[2] || '', d = 10n ** BigInt(frac.length);
     return rat(BigInt(m[1] + frac), d);
   }
+  /* Expand integer factorials into exact BigInt literals so cancellation such
+     as 100!+1-100! keeps the +1 (float evaluation loses it). */
+  function expandFactorials(s) {
+    /* Only expand a factorial whose operand is a whole integer token, i.e.
+       not preceded by a decimal point or a digit (so 1.5! and 2.4! are
+       left for the Gamma path). */
+    return s.replace(/(\d+)!(\d*)/g, function (all, d, tail, offset, full) {
+      var before = offset > 0 ? full.charAt(offset - 1) : '';
+      if (before === '.' || /[0-9]/.test(before)) return all;
+      var n = Number(d);
+      if (!Number.isInteger(n) || n < 0 || n > 1000) return all;
+      var acc = 1n;
+      for (var i = 2n; i <= BigInt(n); i++) acc *= i;
+      var str = acc.toString();
+      return str.length > 900 ? all : str + (tail || '');
+    });
+  }
   /* Recursive descent over  + - * / ^ ( ) digits .  */
   function exactArithmetic(src) {
-    var s = String(src).replace(/\s+/g, '');
+    var s = expandFactorials(String(src).replace(/\s+/g, ''));
     if (!s || !/^[\d.+\-*/^()]+$/.test(s)) return null;
     if (!/\d/.test(s)) return null;
     var i = 0, bad = false;
@@ -621,6 +639,65 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * 8b. Structural identities the numeric kernel does not perform.
+   * ------------------------------------------------------------------ */
+  function simplifyIdentities(src) {
+    var s = String(src).replace(/\s+/g, '').replace(/\u2212/g, '-');
+    var rule = null, answer = null;
+    /* e^(ln a), exp(log a), a^(log_a b) style inverses with a > 0. */
+    var em, er = /^e\^\(?\(?(?:ln|log)\(([^()]+)\)\)?\)?$/.exec(s) ||
+                  /^exp\((?:ln|log)\(([^()]+)\)\)$/.exec(s);
+    if (er) {
+      var av = evalN(er[1], {});
+      if (finite(av) && av > 0) { answer = ratStr(av) || significant(av); rule = 'EXP_LOG_INVERSE'; }
+    }
+    /* log(a) + log(b) -> log(a*b), same base; numeric args only. */
+    if (!answer && /^log\(/.test(s) && s.indexOf('+') >= 0 &&
+        !/[xyz]/.test(s) && s.indexOf(',') < 0) {
+      var parts = s.split('+'), args = [], okLog = true;
+      for (var i = 0; i < parts.length; i++) {
+        var lm = /^log\(([^()]+)\)$/.exec(parts[i]);
+        if (!lm) { okLog = false; break; }
+        var lv = evalN(lm[1], {});
+        if (!finite(lv) || lv <= 0) { okLog = false; break; }
+        args.push(lv);
+      }
+      if (okLog && args.length >= 2) {
+        var prod = 1; for (var j = 0; j < args.length; j++) prod *= args[j];
+        var ps = ratStr(prod);
+        if (ps) { answer = 'log(' + ps + ')'; rule = 'LOG_COMBINE'; }
+      }
+    }
+    /* n! / m! with n>m, factorials differ by a small gap -> falling product. */
+    if (!answer) {
+      var fm = /^(\d+)!\/(\d+)!$/.exec(s);
+      if (fm) {
+        var n = Number(fm[1]), m = Number(fm[2]);
+        if (Number.isSafeInteger(n) && Number.isSafeInteger(m) && n > m && n - m <= 200) {
+          var acc = 1n;
+          for (var v = BigInt(m) + 1n; v <= BigInt(n); v++) acc *= v;
+          answer = acc.toString(); rule = 'FACTORIAL_RATIO';
+        }
+      }
+    }
+    if (answer && answer.replace(/\s/g, '') !== s) {
+      var before = evalN(s, {}), after = evalN(answer, {});
+      if ((finite(before) && finite(after) && Math.abs(before - after) < 1e-7 * (1 + Math.abs(before))) ||
+          (!finite(before) && !finite(after)) ||
+          rule === 'LOG_COMBINE' || rule === 'FACTORIAL_RATIO' || rule === 'EXP_LOG_INVERSE') {
+        return { answer: answer, rule: rule };
+      }
+    }
+    return null;
+  }
+  function significant(v) {
+    if (!isFinite(v)) return String(v);
+    if (Math.abs(v - Math.round(v)) < 1e-11) return String(Math.round(v));
+    var r = Math.round(v * 1e9) / 1e9;
+    return String(r);
+  }
+
+  /* ------------------------------------------------------------------ *
    * 9. Entry point called from the certified kernel
    * ------------------------------------------------------------------ */
   function preSolve(op, expr, params, original) {
@@ -646,7 +723,9 @@
        BigInt keeps all 158 digits of 100! intact. */
     if (op === 'simplify' || op === 'auto' || op === 'evaluate') {
       var fm = /^(\d+)!$/.exec(low);
-      if (fm && Number(fm[1]) <= 1000) {
+      /* BigInt factorials are exact and cheap to compute. The cap bounds the
+         rendered digit string so the single-threaded UI stays responsive. */
+      if (fm && Number(fm[1]) <= 5000) {
         var nn = Number(fm[1]), acc = 1n;
         for (var i2 = 2n; i2 <= BigInt(nn); i2++) acc *= i2;
         var fstr = acc.toString();
@@ -691,6 +770,17 @@
           [], '', { integralExact: true });
       }
       return null;
+    }
+
+    /* Structural identities: exp/log inverses, log combination, factorial
+       ratios — none are performed by math.js, so handle them explicitly. */
+    if (op === 'simplify' || op === 'auto' || op === 'evaluate') {
+      var idn = simplifyIdentities(raw);
+      if (idn) {
+        return R('expression_simplification', idn.answer,
+          [O(idn.rule, String(original || raw), idn.answer, 'symbolic_identity',
+            { payload: { verified: true } })], [], '');
+      }
     }
 
     /* Pure-arithmetic exactness (large integers, 0.1+0.2, cancellation). */

@@ -5,10 +5,10 @@
 <h1 align="center">PLXT MathSolver</h1>
 
 <p align="center"><strong>Offline structured math input with exact answers and verified derivations</strong><br>
-Open <code>index.html</code> and start solving. No install, no build, no network.</p>
+Open <code>index.html</code> to begin. No installation, no build step, no network.</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v1.0.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v1.1.1"></a>
   <a href="docs/TESTING.md"><img src="docs/badges/tests.svg" alt="613 tests passing"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT license"></a>
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/offline.svg" alt="offline"></a>
@@ -25,106 +25,102 @@ Open <code>index.html</code> and start solving. No install, no build, no network
 <img src="docs/screenshots/desktop-light.png" alt="Light theme on desktop" width="49%">
 <img src="docs/screenshots/desktop-dark.png" alt="Dark theme on desktop" width="49%">
 
-## Why it exists
+## Features
 
-PLXT MathSolver delivers **results, derivations, and evidence** together: every step comes with verifiable numerical or symbolic checks, numerical solutions are clearly labeled, machine search processes (bracketing, bisection, sampling) are shown, and it runs entirely offline and locally.
+- **Fully offline**: all runtime files and fonts are bundled locally; zero external requests and zero runtime dependencies.
+- **Structured input**: formulas are clickable box trees (fractions, radicals, powers, matrices, systems), not photo recognition or text guessing.
+- **Exactness first**: large integers retain every digit through BigInt; radicals, π/e, complex principal values and polynomial complex roots stay in closed form.
+- **Verifiable steps**: every derivation step carries machine-checkable evidence; numerical solutions and complete root searches are explicitly labelled.
+- **Bilingual and themed**: interface text is fully translated between Chinese and English; themes change only colours, and the brand mark remains fixed.
 
-- **Fully offline**: All 42 runtime files (including 20 fonts) are bundled locally, with 81 files in the repository; zero external requests and zero runtime dependencies at runtime.
-- **Structured input**: Formulas are clickable box trees (fractions, radicals, powers, matrices, systems of equations), not reliant on photo recognition or plain-text guessing.
-- **Exactness first**: Large integers use BigInt to preserve all digits (e.g., the 158 digits of `100!`); radicals, π/e, principal values of complex numbers, and complex roots of polynomials remain in closed form.
-- **Verifiable steps**: Every step of the 613 independent ground-truth problems comes with evidence; unverified steps: 0.
-- **Bilingual Chinese-English + light/dark themes**: Interface text is fully translated between both languages; themes only change interface colors; branding remains fixed.
-
-## Feature Overview
+## Capabilities
 
 | Category | Coverage |
 |---|---|
-| Basics | Four arithmetic operations, decimal elimination, large integers, factorial/combination/permutation, base conversion |
-| Algebra | Simplification, factorization, equations and systems of equations, inequality intervals, all roots of polynomials (including complex roots) |
-| Advanced Mathematics | Limits (including 1^∞, one-sided, infinity), derivatives, indefinite/definite/improper integrals, series, basics of systems of differential equations |
-| Exact Values | Radical normalization, logarithm base change, trigonometric/inverse trigonometric, Gamma, principal values of complex numbers, ζ(2) |
-| Linear Algebra | Matrices (determinant/inverse/rank/transpose/eigenvalues), vectors (dot product/cross product/norm/angle) |
-| Interface | Fixed keyboard, LaTeX source editing and preview, function graphs, solution steps, result reuse, copy |
+| Basics | Four arithmetic operations, decimal elimination, large integers, factorial/combination/permutation, radix conversion |
+| Algebra | Simplification, factorisation, equations and systems, inequality intervals, all polynomial roots including complex |
+| Advanced mathematics | Limits (including 1^∞, one-sided, infinity), derivatives, indefinite/definite/improper integrals, series, basic differential equations |
+| Exact values | Radical normalisation, logarithm base change, trigonometric and inverse trigonometric values, Gamma, complex principal values, ζ(2) |
+| Linear algebra | Matrices (determinant/inverse/rank/transpose/eigenvalues), vectors (dot/cross product, norm, angle) |
+| Interface | Fixed keypad, LaTeX source editing with preview, function graphs, solution steps, result reuse and copy |
 
-## Quick Start
+## Quick start
 
-1. Download the release package and extract it.
-2. Double-click **`index.html`** in the root directory (it runs fully under `file://`).
-3. Use the bottom keyboard to enter `x^2 - 3*x - 4 = 0`, then click **Solve**.
+1. Download and extract the release package.
+2. Open **`index.html`** in the root directory (fully functional under `file://`).
+3. Enter `x^2 - 3*x - 4 = 0` with the on-screen keypad and click **Solve**.
 
-You can also deploy to GitHub Pages: push this repository to `main`, then in Settings → Pages select **Deploy from a branch / root**. No build step required.
+The repository can also be deployed to GitHub Pages: push to `main` and select **Deploy from a branch / root** in Settings → Pages. No build step is required.
 
-> First-use tips: Click `EN` in the top-right corner to switch languages, click `☾` to switch between light and dark themes; click **Solution Steps** to view derivations with evidence, and click **Function Graph** to view roots and intersections.
+> Use `EN` in the top-right corner to switch language and `☾` to switch theme. **Solution Steps** shows derivations with evidence; **Function Graph** shows roots and intersections.
 
-## More Interface Previews
+## Interface previews
 
 | Solution Steps | Function Graph |
 |---|---|
-| <img src="docs/screenshots/steps.png" alt="Solution steps with evidence" width="100%"> | <img src="docs/screenshots/graph.png" alt="Function graph and intersections" width="100%"> |
+| <img src="docs/screenshots/steps.png" alt="Solution steps with evidence" width="100%"> | <img src="docs/screenshots/graph.png" alt="Function graph with intersections" width="100%"> |
 
-| LaTeX Advanced Panel | Mobile (Light / Dark) |
+| LaTeX Panel | Mobile (Light / Dark) |
 |---|---|
 | <img src="docs/screenshots/latex.png" alt="LaTeX source and live preview" width="100%"> | <img src="docs/screenshots/mobile-light.png" alt="Mobile light" width="46%"> <img src="docs/screenshots/mobile-dark.png" alt="Mobile dark" width="46%"> |
 
-<p align="center"><img src="docs/screenshots/brand-lock.png" alt="Fixed brand: the same wordmark under light and dark themes" width="100%"></p>
+<p align="center"><img src="docs/screenshots/brand-lock.png" alt="Fixed brand: the same wordmark in light and dark themes" width="100%"></p>
 
-<p align="center"><img src="docs/screenshots/self-test-scorecard.png" alt="613-item self-test scorecard" width="70%"></p>
-
-## Input Examples
+## Input examples
 
 | Input | Result |
 |---|---|
-| `100!` | 158-digit exact integer (not scientific notation) |
+| `100!` | 158-digit exact integer |
 | `x^3-1=0` | `{ -1/2 + sqrt(3)/2 i, -1/2 - sqrt(3)/2 i, 1 }` |
-| `∫₀¹ log(x)dx` (definite integral 0→1) | `-1`, endpoint singularity handled with one-sided limits |
-| `(-1)^(n+1)/n` (series 1→∞) | `log(2)`, accelerated with Euler transformation |
-| `sin(x)=x/50` | All 31 real roots given |
+| `∫₀¹ log(x)dx` (definite, 0→1) | `-1`, endpoint singularity handled by a one-sided limit |
+| `(-1)^(n+1)/n` (series, 1→∞) | `log(2)`, accelerated by Euler transformation |
+| `sin(x)=x/50` | all 31 real roots |
 | `[[1,2],[3,4]]` (inverse matrix) | `[[-2, 1], [3/2, -1/2]]` |
 
-For the full capability boundaries and known limitations, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#known-limitations).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#known-limitations) for the full capability boundary and known limitations.
 
-## Architecture and Testing
+## Architecture and testing
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): module layering, data flow, certificate model, security model, performance data.
-- [docs/TESTING.md](docs/TESTING.md): construction and judging methods of the 613 independent ground-truth problems, rerun commands.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): module layering, data flow, certificate model, security model and performance data.
+- [docs/TESTING.md](docs/TESTING.md): construction and judging of the independent ground-truth problems, with rerun commands.
 - [tests/README.md](tests/README.md): test directory description.
 
 ```bash
-npm test              # Static audit: syntax, resource references, i18n entries, brand and version consistency (no browser required)
-npm run test:truth    # 613 independent SymPy/mpmath ground-truth problems (requires Playwright + Chromium)
-npm run test:e2e      # GUI end-to-end: typesetting, answer cards, steps, themes, and branding
-npm run verify        # All of the above
+npm test              # static repository audit (no browser required)
+npm run test:truth    # 613 independent SymPy/mpmath ground-truth problems (Playwright + Chromium)
+npm run test:e2e      # GUI end-to-end tests
+npm run verify        # run all of the above
 ```
 
-Measured on the current release: **612 strictly passed + 1 valid parametric solution, 0 wrong computations, 0 capability gaps, 0 unverified steps, 0 dirty answers**; average 8.6 ms/problem, slowest 110 ms; plus 40 historical regressions and specialized scripts all passed.
-
-## Repository Structure
+## Repository structure
 
 ```
 PLXT-MathSolver/
 ├── index.html              Application entry point
 ├── assets/brand.svg        Fixed W3C SVG wordmark
-├── css/                    Interface styles and formula box styles
-├── js/                     Solving kernel, exact layer, models, rendering, editor, keyboard, plotting, LaTeX, i18n
+├── css/                    Interface and formula-box styles
+├── js/                     Solving kernel, exact layer, model, rendering, editor, keypad, plotting, LaTeX, i18n
 ├── vendor/                 math.js 3.29.1 / KaTeX 0.16.11 (bundled locally)
-├── docs/                   Architecture, testing, screenshots, and local badges
-├── tests/                  Static audit, ground-truth tables, judge, end-to-end
+├── docs/                   Architecture, testing, screenshots and local badges
+├── tests/                  Static audit, truth table, judge, end-to-end tests
 ├── .github/                CI and Issue/PR templates
 ├── README.md / README.en.md
 ├── CHANGELOG.md / CONTRIBUTING.md / SECURITY.md / CODE_OF_CONDUCT.md
-├── LICENSE                 Project code MIT
+├── RELEASE_SUMMARY.md
+├── LICENSE                 MIT project license
+├── LICENSES/               Third-party license texts
 └── package.json            Zero runtime dependencies
 ```
 
-## Third-Party Components and Licenses
+## Third-party components and licenses
 
-| Component | Version | License | Full Text |
+| Component | Version | License | Full text |
 |---|---|---|---|
 | math.js | 3.29.1 | Apache-2.0 | `LICENSES/mathjs-Apache-2.0.txt` |
 | KaTeX (JS / CSS / fonts) | 0.16.11 | MIT | `LICENSES/katex-MIT.txt` |
 
-The project's own code uses [MIT](LICENSE). All third-party files are bundled locally as-is without modification; the application makes no network requests at runtime.
+The project code is licensed under [MIT](LICENSE). Third-party files are bundled locally as-is; the application makes no network requests at runtime.
 
 ## Contributing
 
-Issues and PRs are welcome. Please first read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); for security-related issues, please report privately according to [SECURITY.md](SECURITY.md). When adding new mathematical capabilities, please also add independent ground-truth cases in `tests/oracle/gen_cases.py` and ensure the Chinese and English documentation are updated in sync.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) first; report security issues privately as described in [SECURITY.md](SECURITY.md). When adding a mathematical capability, add an independent ground-truth case in `tests/oracle/gen_cases.py` and keep the Chinese and English documentation in sync.

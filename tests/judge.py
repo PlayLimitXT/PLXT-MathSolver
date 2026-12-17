@@ -10,7 +10,8 @@ from collections import Counter, defaultdict
 ROOT = Path(__file__).resolve().parent
 INP = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / '.cache' / 'truth-run.json')
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / '.cache' / 'verdict.json')
-CASES = json.loads((ROOT / 'truth-table.json').read_text(encoding='utf-8'))['cases']
+CASE_FILE = Path(os.environ.get('PLXT_CASES', ROOT / 'truth-table.json'))
+CASES = json.loads(CASE_FILE.read_text(encoding='utf-8'))['cases']
 raw = INP.read_text(encoding='utf-8', errors='replace')
 try:
     payload = json.loads(raw)

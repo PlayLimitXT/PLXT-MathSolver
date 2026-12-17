@@ -7,15 +7,16 @@ the shipped JavaScript kernel.
 ## Commands / 命令
 
 ```bash
-npm test              # static repository audit, no browser needed (runs in CI)
+npm test              # static repository audit, no browser required (runs in CI)
 npm run test:truth    # 613 oracle cases in Chromium via Playwright
-npm run test:e2e      # 13 GUI end-to-end states
-npm run verify        # all three
+npm run test:e2e      # GUI end-to-end states
+npm run verify        # run all three
 ```
 
 Browser suites need `npm install` (Playwright) and a Chromium binary. Set `PLXT_CHROME`
 to override the executable path; `PLXT_URL` can point at a local server instead of
-`file://`. Results are written to `tests/.cache/truth-run.json` (gitignored).
+`file://`. Results are written to `tests/.cache/truth-run.json` (gitignored). CI runs the
+static audit; the browser suites are opt-in locally.
 
 ## Truth table / 真值表
 
@@ -55,14 +56,6 @@ mean 8.6 ms | worst 110 ms | slow (>220 ms) 0
 The single `PARAMETRIC` case is `a=b=c → a = t1, b = t1, c = t1`, a legitimate
 one-parameter solution family rather than a failure.
 
-## Regression suites / 回归套件
-
-Beyond the truth table, the release was checked with 40 historical regression and
-package-specific suites (truth table, fuzzing, injection, i18n, layout, interaction,
-theme, screenshots), all `rc=0`, plus fixed-brand verification (wordmark pixel
-identical in light and dark, no customisation surface) and a 42-runtime-file / 20-font
-offline audit.
-
 ## CI / 持续集成
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `npm test` on every push
@@ -76,4 +69,4 @@ Edit `tests/oracle/gen_cases.py`, regenerate `tests/truth-table.json`, then run
 `npm run test:truth`. Never derive an expected value from `PLXT.solver`; use SymPy or
 mpmath. Cases that fail should first be triaged as either a **kernel defect** (fix the
 kernel), an **oracle limitation** (improve the independent oracle) or a **judgement bug**
-(fix `tests/judge.py`) — all three occurred during the 1.0.0 self-test.
+(fix `tests/judge.py`).

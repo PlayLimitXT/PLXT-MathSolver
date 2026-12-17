@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 1.0.0 | ✅ |
-| < 1.0.0 | ❌ (no public pre-1.0 builds) |
+| 1.1.1 | ✅ |
+| < 1.1.1 | ❌ (older releases are unsupported) |
 
 ## Reporting a vulnerability
 

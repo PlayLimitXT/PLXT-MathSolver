@@ -1,6 +1,6 @@
 {
   "name": "plxt-mathsolver",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Offline structured math editor and solver with exact, verified step-by-step solutions. 离线结构化数学求解器。",
   "private": true,
   "license": "MIT",
@@ -36,6 +36,5 @@
   },
   "devDependencies": {
     "playwright": "^1.49.0"
-  },
-  "dependencies": {}
+  }
 }

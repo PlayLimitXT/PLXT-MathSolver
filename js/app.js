@@ -17,9 +17,7 @@
     prevTab: 'basic',
     notice: false, error: false, advancedOpen: false
   };
-  var editor = null, plot = null, autoTimer = null, toastTimer = null;
-  var lastInputAt = 0, idleHandle = null;
-  var HAS_IDLE = typeof global.requestIdleCallback === 'function';
+  var editor = null, plot = null, toastTimer = null;
   var holdTimer = null, keyPop = null, swipeStart = null, suppressClick = false;
   var matrixVariant = 'inv';
   var KPDEF = KP.def(M), CATS = KPDEF.pages, TOOLS = KPDEF.tools;
@@ -644,12 +642,6 @@
 
   var lastSolveSig = null;
   function solveNow() {
-    if (autoTimer) { global.clearTimeout(autoTimer); autoTimer = null; }
-    if (idleHandle !== null) {
-      if (HAS_IDLE) global.cancelIdleCallback(idleHandle);
-      else global.clearTimeout(idleHandle);
-      idleHandle = null;
-    }
     var spec = editor.spec();
     /* Switching tabs, themes, folding the keypad or merely moving the caret
        must not re-run the whole symbolic pipeline and rebuild the DOM. */
@@ -720,29 +712,9 @@
     renderResult();
   }
 
-  function scheduleSolve() {
-    var now = Date.now();
-    /* Rapid key repeat (backspace held down, fast typing) must not trigger
-       the full symbolic pipeline between keystrokes. A single keystroke
-       settles quickly; a burst settles only after the burst ends. */
-    var rapid = now - lastInputAt < 200;
-    lastInputAt = now;
-    if (autoTimer) { global.clearTimeout(autoTimer); autoTimer = null; }
-    if (idleHandle !== null) {
-      if (HAS_IDLE) global.cancelIdleCallback(idleHandle);
-      else global.clearTimeout(idleHandle);
-      idleHandle = null;
-    }
-    var delay = rapid ? 220 : 120;
-    autoTimer = global.setTimeout(function () {
-      autoTimer = null;
-      var run = function () { idleHandle = null; solveNow(); };
-      /* Yield to the compositor: a 700ms rebuild must never run inside the
-         same task as a key event on a throttled mobile CPU. */
-      if (HAS_IDLE) idleHandle = global.requestIdleCallback(run, { timeout: 120 });
-      else idleHandle = global.setTimeout(run, 0);
-    }, delay);
-  }
+  /* Solved on demand only. Editing the formula never runs the symbolic
+     pipeline: the Solve button is the single trigger. This keeps typing
+     responsive and makes the heavy kernel predictable on slow devices. */
 
   function showEmpty() {
     state.intents = []; state.activeKey = null;
@@ -1480,7 +1452,10 @@
     editor = new global.PLXT.Editor($('editorHost'), function () {
       $('displayEmpty').hidden = !editor.isEmpty();
       refreshLatex();
-      scheduleSolve();
+      /* Manual mode: editing retires the previous result so the answer card
+         never shows a stale answer for a formula the user has since changed. */
+      lastSolveSig = null;
+      showEmpty();
     });
     editor.load('x^2 - 3*x - 4 = 0');
     solveNow();

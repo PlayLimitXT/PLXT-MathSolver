@@ -60,12 +60,116 @@
     try { math.parse(txt); return true; } catch (e) { return false; }
   }
 
+  /* Rationalise pure surd ratios inside a larger (possibly symbolic) AST, so
+     math.simplify never folds sqrt(3)/sqrt(7) into a decimal. Only exact
+     sqrt(integer) leaves are touched; symbolic factors are carried through. */
+  function surdRatioNormalize(node) {
+    if (!node || !node.transform) return node;
+    return node.transform(function (n) {
+      if (!(n.isOperatorNode && n.op === '/' && n.args.length === 2)) return n;
+      var num = unwrap(n.args[0]), den = unwrap(n.args[1]);
+      /* Locate a pure sqrt(b) factor in the denominator and any constant
+         multiplier accompanying it; the remaining factors are carried through. */
+      function flatFactors(node, out) {
+        node = unwrap(node);
+        if (node.isOperatorNode && node.op === '*') {
+          for (var k3 = 0; k3 < node.args.length; k3++) flatFactors(node.args[k3], out);
+        } else out.push(node);
+        return out;
+      }
+      var nb = null, dRest = [], di;
+      var dFactors = flatFactors(den, []);
+      for (di = 0; di < dFactors.length; di++) {
+        var dsi = sqrtInteger(dFactors[di]);
+        if (dsi !== null && nb === null) nb = dsi;
+        else dRest.push(dFactors[di]);
+      }
+      if (nb === null || nb <= 1) return n;
+      /* Flatten multiplication nodes (including nested) into factors. */
+      function factorsOf(node, out) {
+        node = unwrap(node);
+        if (node.isOperatorNode && node.op === '*') {
+          for (var k2 = 0; k2 < node.args.length; k2++) factorsOf(node.args[k2], out);
+        } else out.push(node);
+        return out;
+      }
+      /* Numerator: k*sqrt(a)*REST(optional) */
+      var na = null, coeff = 1, nRest = [];
+      var nFactors = factorsOf(num, []);
+      for (var i = 0; i < nFactors.length; i++) {
+        var si = sqrtInteger(nFactors[i]);
+        if (si !== null && na === null) na = si;
+        else nRest.push(nFactors[i]);
+      }
+      if (na === null) return n;
+      /* Separate constant integer multipliers from symbolic leftovers, but
+         keep numerator factors in the numerator and denominator factors in
+         the denominator. */
+      var nConst = 1, nKeep = [], r;
+      for (r = 0; r < nRest.length; r++) {
+        var cvn = constantValue(nRest[r]);
+        if (cvn !== null) nConst *= cvn; else nKeep.push(nRest[r]);
+      }
+      var dConst = 1, dKeep = [];
+      for (r = 0; r < dRest.length; r++) {
+        var cvd = constantValue(dRest[r]);
+        if (cvd !== null) dConst *= cvd; else dKeep.push(dRest[r]);
+      }
+      /* (nConst*sqrt(na))/(nb*sqrt(nb) ... ) -> nConst*sqrt(na*nb)/(nb) with
+         symbolic factors preserved on their original side. */
+      var prod = na * nb, sp = squareParts(prod);
+      var k = nConst * sp.k, d = nb * dConst, g = igcd(Math.abs(Math.round(k)), Math.round(d)) || 1;
+      /* Only fold the gcd when both sides are integer-valued. */
+      if (Number.isInteger(k) && Number.isInteger(d)) { k = k / g; d = d / g; }
+      var mag = Math.abs(k);
+      var body = sp.r === 1 ? String(mag) : (mag === 1 ? '' : mag + '*') + 'sqrt(' + sp.r + ')';
+      var numStr = (k < 0 ? '-' : '') + body;
+      for (r = 0; r < nKeep.length; r++) numStr += '*(' + nKeep[r].toString() + ')';
+      var denStr = String(d);
+      for (r = 0; r < dKeep.length; r++) denStr += '*(' + dKeep[r].toString() + ')';
+      var made = dKeep.length || nKeep.length ? '(' + numStr + ')/(' + denStr + ')' : numStr + '/' + denStr;
+      return math.parse(made);
+    });
+  }
   function simplifyStr(expr) {
-    try { return math.simplify(expr).toString(); } catch (e) { return String(expr); }
+    var src = String(expr);
+    /* Large expressions: math.simplify can explode; keep the input rather
+       than freeze the UI. Polynomial sums/products use the exact engine. */
+    if (astComplexity(src) > SIMPLIFY_BUDGET) return src;
+    var work = src;
+    if (src.indexOf('sqrt(') >= 0) {
+      try { work = surdRatioNormalize(math.parse(src)).toString(); } catch (e) { work = src; }
+      /* math.simplify folds sqrt(a)/sqrt(b) into decimals whenever a symbol
+         is present (e.g. sqrt(3)*sin(x)/sqrt(7)). For symbolic surd forms,
+         keep the exact rationalised result instead of losing exactness. */
+      if (hasVariables(src)) return work;
+    }
+    try { return math.simplify(work).toString(); } catch (e) { return work; }
   }
 
   function derivativeStr(expr, variable) {
-    try { return math.derivative(expr, variable || 'x').toString(); } catch (e) { return null; }
+    var src = String(expr), v = variable || 'x';
+    if (astComplexity(src) > DERIV_BUDGET) {
+      var p = polyDerivativeString(src, v);
+      return p === null ? null : p;
+    }
+    try { return math.derivative(src, v).toString(); } catch (e) { return null; }
+  }
+  /* Guarded derivative for internal verification calls. Accepts a parsed node
+     or a string. Polynomials use the coefficient engine; oversized
+     non-polynomial trees return null instead of freezing the tab. */
+  function safeDeriv(nodeOrStr, variable) {
+    var src = typeof nodeOrStr === 'string' ? nodeOrStr
+      : (nodeOrStr && typeof nodeOrStr.toString === 'function' ? nodeOrStr.toString() : String(nodeOrStr));
+    return safeDerivStr(src, variable);
+  }
+  function safeDerivStr(src, variable) {
+    src = String(src);
+    var v = variable || 'x';
+    var p = polyDerivativeString(src, v);
+    if (p !== null) return p;
+    if (astComplexity(src) > DERIV_BUDGET) return null;
+    try { return math.derivative(src, v).toString(); } catch (e) { return null; }
   }
 
   var equivCache = Object.create(null), equivCount = 0;
@@ -75,11 +179,16 @@
     if (cached !== undefined) return cached;
     var out = false;
     if (parseOK(a) && parseOK(b)) {
-      try {
-        var d = math.simplify('(' + a + ') - (' + b + ')').toString();
-        var v = evalNum(d, {});
-        if (finite(v) && Math.abs(v) < TOL) out = true;
-      } catch (e) { /* fall through to numeric sampling */ }
+      /* The symbolic difference check runs math.simplify, which explodes on
+         large trees. Only attempt it when both sides are small; otherwise go
+         straight to numeric sampling, which stays fast and robust. */
+      if (astComplexity(a) + astComplexity(b) <= EQUIV_BUDGET) {
+        try {
+          var d = math.simplify('(' + a + ') - (' + b + ')').toString();
+          var v = evalNum(d, {});
+          if (finite(v) && Math.abs(v) < TOL) out = true;
+        } catch (e) { /* fall through to numeric sampling */ }
+      }
       if (!out) {
         var hits = 0, total = 0, bad = false;
         for (var i = 0; i < SAMPLE_POINTS.length; i++) {
@@ -95,6 +204,21 @@
     if (equivCount >= 512) { equivCache = Object.create(null); equivCount = 0; }
     equivCache[key] = out; equivCount++;
     return out;
+  }
+  /* Equivalence for multivariate polynomials: sample all present symbols. */
+  function multiEquivalent(a, b) {
+    var vars = detectVariables(a).concat(detectVariables(b).filter(function (v) {
+      return detectVariables(a).indexOf(v) < 0;
+    }));
+    if (!vars.length) return equivalent(a, b);
+    var pts = [-3, -1, 1, 2, 4];
+    for (var i = 0; i < pts.length; i++) {
+      var scope = {};
+      vars.forEach(function (v, k) { scope[v] = pts[(i + k) % pts.length] + 0.13 * k; });
+      var va = evalNum(a, scope), vb = evalNum(b, scope);
+      if (!finite(va) || !finite(vb) || !close(va, vb)) return false;
+    }
+    return true;
   }
 
   function rationalize(v) {
@@ -240,30 +364,311 @@
     } catch (e) { return true; }
   }
 
+  /* Coefficient arrays are index = power of x: [a0, a1, a2] = a0+a1*x+a2*x^2.
+     Extracting coefficients by repeated symbolic differentiation made the tree
+     grow exponentially: a degree-20 factored polynomial froze the UI for good.
+     A direct AST walk with coefficient convolution is linear in tree size and
+     exact for rational coefficients, so the derivative path is retired. */
+  var POLY_CAP = 64;
+  function polyTrim(a) {
+    while (a.length > 1 && Math.abs(a[a.length - 1]) < 1e-12) a.pop();
+    if (!a.length) a.push(0);
+    return a;
+  }
+  function polyAdd(a, b) {
+    var n = Math.max(a.length, b.length), r = new Array(n), i;
+    for (i = 0; i < n; i++) r[i] = (a[i] || 0) + (b[i] || 0);
+    return r;
+  }
+  function polyNeg(a) { return a.map(function (c) { return -c; }); }
+  function polyMul(a, b) {
+    if (a.length + b.length - 1 > POLY_CAP + 1) return null;
+    var r = new Array(a.length + b.length - 1), i, j;
+    for (i = 0; i < r.length; i++) r[i] = 0;
+    for (i = 0; i < a.length; i++)
+      for (j = 0; j < b.length; j++) r[i + j] += a[i] * b[j];
+    return r;
+  }
+  function polyPow(a, n) {
+    var r = [1], base = a, k = n;
+    while (k > 0) {
+      if (k % 2) { r = polyMul(r, base); if (!r) return null; }
+      k = Math.floor(k / 2);
+      if (k) { base = polyMul(base, base); if (!base) return null; }
+    }
+    return r;
+  }
+  function polyEval(a, x) {
+    var r = 0;
+    for (var i = a.length - 1; i >= 0; i--) r = r * x + a[i];
+    return r;
+  }
+  /* Walk a math.js AST and return a coefficient array, or null when the node
+     is not a univariate polynomial in x (sqrt, sin, x in a denominator...). */
+  function polyFromAst(node, budget) {
+    if (!node || budget.n-- <= 0) return null;
+    if (node.isParenthesisNode) return polyFromAst(node.content, budget);
+    if (node.isConstantNode && typeof node.value === 'number' && isFinite(node.value))
+      return [node.value];
+    if (node.isSymbolNode) return node.name === 'x' ? [0, 1] : null;
+    if (!node.isOperatorNode) return null;
+    var a, b, i;
+    if (node.op === '+') {
+      if (!node.args.length) return null;
+      a = polyFromAst(node.args[0], budget);
+      if (!a) return null;
+      for (i = 1; i < node.args.length; i++) {
+        b = polyFromAst(node.args[i], budget);
+        if (!b) return null;
+        a = polyAdd(a, b);
+      }
+      return a;
+    }
+    if (node.op === '-') {
+      if (node.args.length === 1) {
+        a = polyFromAst(node.args[0], budget);
+        return a ? polyNeg(a) : null;
+      }
+      a = polyFromAst(node.args[0], budget);
+      b = polyFromAst(node.args[1], budget);
+      return (a && b) ? polyAdd(a, polyNeg(b)) : null;
+    }
+    if (node.op === '*') {
+      a = [1];
+      for (i = 0; i < node.args.length; i++) {
+        b = polyFromAst(node.args[i], budget);
+        if (!b) return null;
+        a = polyMul(a, b);
+        if (!a) return null;
+      }
+      return a;
+    }
+    if (node.op === '/') {
+      a = polyFromAst(node.args[0], budget);
+      var d = node.args[1], hasX = false;
+      if (d.isParenthesisNode) d = d.content;
+      d.traverse(function (q) { if (q.isSymbolNode && q.name === 'x') hasX = true; });
+      if (hasX) return null;
+      var dv = evalNum(d.toString(), {});
+      return (a && finite(dv) && dv !== 0) ? a.map(function (c) { return c / dv; }) : null;
+    }
+    if (node.op === '^') {
+      a = polyFromAst(node.args[0], budget);
+      var e = node.args[1];
+      if (e.isParenthesisNode) e = e.content;
+      if (!a || !e.isConstantNode || typeof e.value !== 'number' ||
+          !isFinite(e.value) || e.value < 0 || Math.floor(e.value) !== e.value ||
+          e.value > POLY_CAP) return null;
+      return polyPow(a, e.value);
+    }
+    return null;
+  }
+  /* Verify the extracted coefficients numerically before trusting them. */
+  function polyVerified(src, coeffs) {
+    for (var i = 0; i < SAMPLE_POINTS.length; i++) {
+      var p = SAMPLE_POINTS[i];
+      var v1 = evalAt(src, p), v2 = polyEval(coeffs, p);
+      if (finite(v1) !== finite(v2)) return false;
+      if (finite(v1) && !close(v1, v2)) return false;
+    }
+    return true;
+  }
   function polyCoeffs(expr, maxDeg) {
     maxDeg = maxDeg || 8;
     var src = String(expr);
-    /* Constant expressions are degree-0 polynomials; do not differentiate
-       sqrt(2), exp(2) or pi seven times just to discover that. */
     if (!hasFreeX(src)) {
       var cst = evalAt(src, 0);
       return finite(cst) ? [cst] : null;
     }
-    if (!polyShapeOK(src)) return null;
-    var cur = src, coeffs = [];
-    for (var k = 0; k <= maxDeg; k++) {
-      var v = evalAt(cur, 0);
-      if (!finite(v)) return null;
-      var c = v / factorial(k);
-      coeffs.push(c);
-      var d = derivativeStr(cur, 'x');
-      if (d === null) return null;
-      cur = d;
-    }
-    var rebuilt = polyString(coeffs);
-    if (!equivalent(expr, rebuilt)) return null;
-    while (coeffs.length > 1 && close(coeffs[coeffs.length - 1], 0)) coeffs.pop();
+    var ast = null;
+    try { ast = math.parse(src); } catch (e) { return null; }
+    var coeffs = polyFromAst(ast, { n: 400 });
+    if (!coeffs) return null;
+    coeffs = polyTrim(coeffs);
+    if (coeffs.length - 1 > maxDeg) return null;
+    if (!polyVerified(src, coeffs)) return null;
     return coeffs;
+  }
+
+  /* Expand a univariate polynomial into normal form: (x+1)^2 -> x^2+2*x+1,
+     (x+2)*(x-3) -> x^2-x-6, x+x -> 2*x. Returns null when the expression is
+     not a plain polynomial or is already normal. */
+  function expandPolynomial(src) {
+    if (!hasFreeX(src)) return null;
+    var ast;
+    try { ast = math.parse(String(src)); } catch (e) { return null; }
+    var coeffs = polyFromAst(ast, { n: 400 });
+    if (!coeffs) return null;
+    coeffs = polyTrim(coeffs);
+    if (coeffs.length - 1 < 1) return null;
+    var out = polyString(coeffs);
+    return (out && out !== String(src).replace(/\s/g, '')) ? out : null;
+  }
+  /* Multivariate polynomial expansion over x,y,z. A monomial is
+     { c: coefficient, e: {x:ex, y:ey, z:ez} }; the map is keyed by sorted
+     exponent tuple. Handles + - * ^ (non-negative integer powers). */
+  function mpAdd(A, B) {
+    var out = {}, k;
+    for (k in A) out[k] = { c: A[k].c, e: A[k].e };
+    for (k in B) {
+      if (out[k]) out[k].c += B[k].c;
+      else out[k] = { c: B[k].c, e: B[k].e };
+    }
+    return out;
+  }
+  function mpMul(A, B) {
+    var out = {}, ka, kb;
+    for (ka in A) for (kb in B) {
+      var e = {}, v;
+      for (v in { x: 1, y: 1, z: 1 }) e[v] = (A[ka].e[v] || 0) + (B[kb].e[v] || 0);
+      var key = [e.x || 0, e.y || 0, e.z || 0].join(',');
+      if (!out[key]) out[key] = { c: 0, e: { x: e.x || 0, y: e.y || 0, z: e.z || 0 } };
+      out[key].c += A[ka].c * B[kb].c;
+    }
+    return out;
+  }
+  function mpFromAst(node, budget) {
+    node = unwrap(node);
+    if (!node || budget.n-- <= 0) return null;
+    if (node.isConstantNode && typeof node.value === 'number' && isFinite(node.value))
+      return { '0,0,0': { c: node.value, e: { x: 0, y: 0, z: 0 } } };
+    if (node.isSymbolNode) {
+      if (['x', 'y', 'z'].indexOf(node.name) < 0) return null;
+      var e = { x: 0, y: 0, z: 0 }; e[node.name] = 1;
+      return { [node.name === 'x' ? '1,0,0' : node.name === 'y' ? '0,1,0' : '0,0,1']: { c: 1, e: e } };
+    }
+    if (!node.isOperatorNode) return null;
+    var i;
+    if (node.op === '+') {
+      var acc = {};
+      for (i = 0; i < node.args.length; i++) {
+        var t = mpFromAst(node.args[i], budget); if (!t) return null;
+        acc = mpAdd(acc, t);
+      }
+      return acc;
+    }
+    if (node.op === '-') {
+      if (node.args.length === 1) {
+        var u = mpFromAst(node.args[0], budget); if (!u) return null;
+        for (var kk in u) u[kk].c = -u[kk].c;
+        return u;
+      }
+      var a = mpFromAst(node.args[0], budget), b = mpFromAst(node.args[1], budget);
+      if (!a || !b) return null;
+      for (var kb2 in b) b[kb2].c = -b[kb2].c;
+      return mpAdd(a, b);
+    }
+    if (node.op === '*') {
+      var prod = { '0,0,0': { c: 1, e: { x: 0, y: 0, z: 0 } } };
+      for (i = 0; i < node.args.length; i++) {
+        var f = mpFromAst(node.args[i], budget); if (!f) return null;
+        prod = mpMul(prod, f);
+      }
+      return prod;
+    }
+    if (node.op === '^') {
+      var base = mpFromAst(node.args[0], budget), ex = unwrap(node.args[1]);
+      if (!base || !ex.isConstantNode || typeof ex.value !== 'number' ||
+          ex.value < 0 || ex.value > 12 || Math.floor(ex.value) !== ex.value) return null;
+      var res = { '0,0,0': { c: 1, e: { x: 0, y: 0, z: 0 } } }, n2 = ex.value;
+      while (n2-- > 0) res = mpMul(res, base);
+      return res;
+    }
+    return null;
+  }
+  function mpToString(map) {
+    var keys = Object.keys(map).filter(function (k) { return Math.abs(map[k].c) > 1e-10; });
+    if (!keys.length) return '0';
+    keys.sort(function (p, q) {
+      var pe = p.split(',').map(Number), qe = q.split(',').map(Number);
+      var pt = pe[0] + pe[1] + pe[2], qt = qe[0] + qe[1] + qe[2];
+      return pt - qt || pe[0] - qe[0] || pe[1] - qe[1] || pe[2] - qe[2];
+    });
+    var parts = keys.map(function (k) {
+      var m = map[k], c = m.c, abs = Math.abs(c), sign = c < 0 ? '-' : '+';
+      var vars = [];
+      if (m.e.x) vars.push(m.e.x === 1 ? 'x' : 'x^' + m.e.x);
+      if (m.e.y) vars.push(m.e.y === 1 ? 'y' : 'y^' + m.e.y);
+      if (m.e.z) vars.push(m.e.z === 1 ? 'z' : 'z^' + m.e.z);
+      var body = vars.join('*');
+      var mag = (abs === 1 && body) ? '' : rationalize(abs).s;
+      var term = (mag && body ? mag + '*' : '') + body;
+      if (!term) term = mag;
+      return { sign: sign, term: term };
+    });
+    var s = '';
+    parts.forEach(function (p, i) {
+      if (i === 0) s += (p.sign === '-' ? '-' : '') + p.term;
+      else s += (p.sign === '-' ? ' - ' : ' + ') + p.term;
+    });
+    return s;
+  }
+  function multiPolyExpand(src) {
+    var ast;
+    try { ast = math.parse(String(src)); } catch (e) { return null; }
+    var map = mpFromAst(ast, { n: 300 });
+    if (!map) return null;
+    var out = mpToString(map);
+    return (out && out !== String(src).replace(/\s/g, '')) ? out : null;
+  }
+  /* Polynomial long division: a / b with remainder ~ 0 cancels exactly.
+     Handles (x^2-1)/(x-1) -> x+1 and (2*x+4)/2 -> x+2. */
+  function polyDivide(a, b) {
+    a = polyTrim(a.slice()); b = polyTrim(b.slice());
+    if (b.length === 1) return a.map(function (c) { return c / b[0]; });
+    var lead = b[b.length - 1];
+    if (Math.abs(lead) < 1e-12) return null;
+    var q = new Array(Math.max(1, a.length - b.length + 1));
+    for (var i = 0; i < q.length; i++) q[i] = 0;
+    var guard = 0;
+    while (a.length >= b.length && guard++ < POLY_CAP) {
+      var k = a.length - b.length, f = a[a.length - 1] / lead;
+      q[k] = f;
+      for (var j = 0; j < b.length; j++) a[k + j] -= f * b[j];
+      a = polyTrim(a);
+      if (a.length === 1 && Math.abs(a[0]) < 1e-9) break;
+    }
+    if (a.length > 1 || Math.abs(a[0]) > 1e-9) return null;
+    return polyTrim(q);
+  }
+  function cancelRational(src) {
+    var ast;
+    try { ast = math.parse(String(src)); } catch (e) { return null; }
+    var num = ast, den = null;
+    var bare = ast.isParenthesisNode ? ast.content : ast;
+    if (bare.isOperatorNode && bare.op === '/') { num = bare.args[0]; den = bare.args[1]; }
+    if (!den) return null;
+    var nc = polyFromAst(num, { n: 400 }), dc = polyFromAst(den, { n: 400 });
+    if (!nc || !dc) return null;
+    var q = polyDivide(nc, dc);
+    if (!q) return null;
+    var out = polyString(polyTrim(q));
+    if (!out || !hasFreeX(out)) return null;
+    return (out !== String(src).replace(/\s/g, '')) ? out : null;
+  }
+  /* math.js derivative() and simplify() blow up on large ASTs (a 30-term
+     sum or a degree-20 product freezes the tab for seconds). Count nodes
+     first and route polynomial work through the coefficient engine. */
+  function astComplexity(src) {
+    var count = 0;
+    try {
+      math.parse(String(src)).traverse(function () { count++; });
+    } catch (e) { return 1e6; }
+    return count;
+  }
+  var DERIV_BUDGET = 90, SIMPLIFY_BUDGET = 90, EQUIV_BUDGET = 60;
+  /* Differentiate a univariate polynomial using coefficients, never math.js. */
+  function polyDerivativeString(src, variable) {
+    if (variable && variable !== 'x') return null;
+    var ast;
+    try { ast = math.parse(String(src)); } catch (e) { return null; }
+    var coeffs = polyFromAst(ast, { n: 400 });
+    if (!coeffs) return null;
+    coeffs = polyTrim(coeffs);
+    var d = [];
+    for (var k = 1; k < coeffs.length; k++) d.push(coeffs[k] * k);
+    if (!d.length) return '0';
+    return polyString(polyTrim(d));
   }
 
   function termString(c, k) {
@@ -1047,6 +1452,242 @@
     return String(r);
   }
 
+  /* ------------------------------------------------------------------ *
+   * Exact quadratic-surd engine.
+   *
+   * A value is a sum of terms  (n/d)*sqrt(r), r square-free positive int
+   * (r = 1 is a rational). This small field supports + - * / and sqrt,
+   * including denesting sqrt(a +/- b*sqrt(c)) = sqrt(x) +/- sqrt(y),
+   * so nested radicals such as sqrt((5-sqrt(21))/2) reduce to
+   * (sqrt(7)-sqrt(3))/2. It is only used when the current answer still
+   * looks unnormalised and every result is numerically cross-checked.
+   * ------------------------------------------------------------------ */
+  function igcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { var t = a % b; a = b; b = t; } return a || 1; }
+  function ilcm(a, b) { a = Math.abs(a); b = Math.abs(b); return a / igcd(a, b) * b; }
+  function qrat(n, d) {
+    d = d || 1;
+    if (!isFinite(n) || !isFinite(d) || d === 0 || !Number.isSafeInteger(n) || !Number.isSafeInteger(d)) return null;
+    if (d < 0) { n = -n; d = -d; }
+    var g = igcd(n, d);
+    return { n: n / g, d: d / g };
+  }
+  function qadd(a, b) { return qrat(a.n * b.d + b.n * a.d, a.d * b.d); }
+  function qsub(a, b) { return qrat(a.n * b.d - b.n * a.d, a.d * b.d); }
+  function qmul(a, b) { return qrat(a.n * b.n, a.d * b.d); }
+  function qdiv(a, b) { return b.n === 0 ? null : qrat(a.n * b.d, a.d * b.n); }
+  function qsqrt(a) {
+    if (!a || a.n < 0 || a.d < 0) return null;
+    var sn = Math.round(Math.sqrt(a.n)), sd = Math.round(Math.sqrt(a.d));
+    if (sn * sn !== a.n || sd * sd !== a.d) return null;
+    return qrat(sn, sd);
+  }
+  function squareParts(m) {
+    m = Math.round(Math.abs(m));
+    var k = 1, r = m, p = 2;
+    while (p * p <= r) {
+      var e = 0;
+      while (r % (p * p) === 0) { r /= p * p; k *= p; }
+      while (r % p === 0) { e++; r /= p; }
+      if (e) r *= e % 2 ? p : 1;
+      p++;
+    }
+    return { k: k, r: r };
+  }
+  /* Surds: array of { n, d, rad }, combined by rad. */
+  function sNorm(terms) {
+    var by = {}, order = [];
+    for (var i = 0; i < terms.length; i++) {
+      var t = terms[i];
+      if (!t || t.n === 0) continue;
+      var q = qrat(t.n, t.d), key = String(t.rad);
+      if (!q) return null;
+      if (!by[key]) { by[key] = { n: 0, d: 1, rad: t.rad }; order.push(t.rad); }
+      by[key] = qadd(by[key], { n: q.n, d: q.d });
+      by[key].rad = t.rad;
+    }
+    order.sort(function (a, b) { return a - b; });
+    var out = [];
+    for (var j = 0; j < order.length; j++) {
+      var q2 = by[String(order[j])];
+      if (q2 && q2.n !== 0) out.push(q2);
+    }
+    return out;
+  }
+  function sAdd(A, B) { return sNorm(A.concat(B)); }
+  function sNeg(A) { return sNorm(A.map(function (t) { return { n: -t.n, d: t.d, rad: t.rad }; })); }
+  function sSub(A, B) { return sAdd(A, sNeg(B)); }
+  function sMul(A, B) {
+    var out = [];
+    for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) {
+      var q = qmul({ n: A[i].n, d: A[i].d }, { n: B[j].n, d: B[j].d });
+      var rad = A[i].rad * B[j].rad, sp = squareParts(rad);
+      out.push({ n: q.n * sp.k, d: q.d, rad: sp.r });
+    }
+    return sNorm(out);
+  }
+  function sDiv(A, B) {
+    if (!B.length) return null;
+    if (B.length === 1) {
+      var b = B[0];
+      if (b.rad === 1) return sNorm(A.map(function (t) {
+        var q = qdiv({ n: t.n, d: t.d }, { n: b.n, d: b.d });
+        return q ? { n: q.n, d: q.d, rad: t.rad } : null;
+      }));
+      /* 1/( (bn/bd)*sqrt(r) ) = bd*sqrt(r)/(bn*r). */
+      return sMul(A, [{ n: b.d, d: b.n * b.rad, rad: b.rad }]);
+    }
+    if (B.length === 2) {
+      var u = null, v = null;
+      for (var i = 0; i < 2; i++) { if (B[i].rad === 1) u = B[i]; else v = B[i]; }
+      if (u && v) {
+        var conj = [{ n: u.n, d: u.d, rad: 1 }, { n: -v.n, d: v.d, rad: v.rad }];
+        var den = sNorm(sMul(B, conj));
+        if (den && den.length === 1 && den[0].rad === 1) return sDiv(sMul(A, conj), den);
+      }
+    }
+    return null;
+  }
+  function sSqrt(A) {
+    if (!A || !A.length) return null;
+    if (A.length === 1) {
+      var t = A[0];
+      if (t.rad === 1) {
+        if (t.n <= 0 || t.d <= 0) return null;
+        var sp = squareParts(t.n * t.d);
+        var q = qrat(sp.k, t.d);
+        return [{ n: q.n, d: q.d, rad: sp.r }];
+      }
+      return null;
+    }
+    if (A.length === 2) {
+      var ratT = null, surdT = null;
+      for (var i = 0; i < 2; i++) { if (A[i].rad === 1) ratT = A[i]; else surdT = A[i]; }
+      if (!ratT || !surdT || surdT.n === 0) return null;
+      var p = { n: ratT.n, d: ratT.d };
+      var q = { n: surdT.n, d: surdT.d };
+      var r = surdT.rad;
+      var disc = qsub(qmul(p, p), qmul(qmul(q, q), { n: r, d: 1 }));
+      var s = qsqrt(disc);
+      if (!s) return null;
+      var x = qmul(qadd(p, s), { n: 1, d: 2 });
+      var y = qmul(qsub(p, s), { n: 1, d: 2 });
+      if (x.n < 0 || y.n < 0) return null;
+      var rx = x.n === 0 ? [] : sSqrt([{ n: x.n, d: x.d, rad: 1 }]);
+      var ry = y.n === 0 ? [] : sSqrt([{ n: y.n, d: y.d, rad: 1 }]);
+      if (!rx || !ry) return null;
+      return q.n < 0 ? sSub(rx, ry) : sAdd(rx, ry);
+    }
+    return null;
+  }
+  function sFromAst(node) {
+    node = unwrap(node);
+    if (!node) return null;
+    if (node.isConstantNode && typeof node.value === 'number' && Number.isSafeInteger(node.value))
+      return [{ n: node.value, d: 1, rad: 1 }];
+    if (node.isSymbolNode) return null;
+    if (node.isFunctionNode && node.args.length === 1 && node.name === 'sqrt') {
+      var inner = sFromAst(node.args[0]);
+      return inner ? sSqrt(inner) : null;
+    }
+    if (!node.isOperatorNode) return null;
+    var op = node.op, args = node.args;
+    if (op === '+' || op === '*') {
+      var acc = op === '+' ? [] : [{ n: 1, d: 1, rad: 1 }];
+      for (var i = 0; i < args.length; i++) {
+        var v = sFromAst(args[i]); if (!v) return null;
+        acc = op === '+' ? sAdd(acc, v) : sMul(acc, v);
+        if (!acc) return null;
+      }
+      return acc;
+    }
+    if (op === '-') {
+      if (args.length === 1) { var n1 = sFromAst(args[0]); return n1 ? sNeg(n1) : null; }
+      var a = sFromAst(args[0]), b = sFromAst(args[1]);
+      return (a && b) ? sSub(a, b) : null;
+    }
+    if (op === '/') {
+      var na = sFromAst(args[0]), nb = sFromAst(args[1]);
+      return (na && nb) ? sDiv(na, nb) : null;
+    }
+    if (op === '^') {
+      var base = sFromAst(args[0]); if (!base) return null;
+      var ex = unwrap(args[1]);
+      var ev = ex.isConstantNode && typeof ex.value === 'number' ? ex.value
+        : (ex.isOperatorNode && ex.op === '/' ? (function () {
+            var nn = constantValue(ex.args[0]), dd = constantValue(ex.args[1]);
+            return (nn !== null && dd !== null && dd !== 0) ? nn / dd : NaN;
+          })() : NaN);
+      if (!isFinite(ev) || ev < -32 || ev > 32 || Math.floor(ev) !== ev) return null;
+      if (ev === 0) return [{ n: 1, d: 1, rad: 1 }];
+      if (ev < 0) { var inv = sDiv([{ n: 1, d: 1, rad: 1 }], base); if (!inv) return null; base = inv; ev = -ev; }
+      var res = [{ n: 1, d: 1, rad: 1 }];
+      for (var k = 0; k < ev; k++) { res = sMul(res, base); if (!res) return null; }
+      return res;
+    }
+    return null;
+  }
+  function sToExpr(A) {
+    if (!A || !A.length) return '0';
+    var L = 1, i;
+    for (i = 0; i < A.length; i++) L = ilcm(L, A[i].d);
+    var ints = A.map(function (t) { return { n: t.n * (L / t.d), rad: t.rad }; });
+    var parts = [], rational = 0;
+    for (i = 0; i < ints.length; i++) if (ints[i].rad === 1) rational += ints[i].n;
+    if (rational !== 0) parts.push({ text: String(Math.abs(rational)), neg: rational < 0 });
+    var surds = ints.filter(function (t) { return t.rad !== 1; });
+    /* Positive terms first for a readable a-b form, then by radicand. */
+    surds.sort(function (a, b) {
+      if ((a.n < 0) !== (b.n < 0)) return a.n < 0 ? 1 : -1;
+      return a.rad - b.rad;
+    });
+    for (i = 0; i < surds.length; i++) {
+      var c = Math.abs(surds[i].n), body = (c === 1 ? '' : c + '*') + 'sqrt(' + surds[i].rad + ')';
+      parts.push({ text: body, neg: surds[i].n < 0 });
+    }
+    if (!parts.length) return '0';
+    var s = '';
+    for (i = 0; i < parts.length; i++) s += (i ? (parts[i].neg ? '-' : '+') : (parts[i].neg ? '-' : '')) + parts[i].text;
+    /* A single term needs no parentheses around the numerator. */
+    if (L > 1) s = (parts.length === 1 ? s : '(' + s + ')') + '/' + L;
+    return s;
+  }
+  /* True only when a radical answer still has unnormalised structure. */
+  function radicalNeedsWork(s) {
+    var t = String(s).replace(/\s/g, '');
+    if (t.indexOf('sqrt(') < 0) return false;
+    var args = [], i = 0;
+    while ((i = t.indexOf('sqrt(', i)) >= 0) {
+      var j = i + 5, depth = 1;
+      while (j < t.length && depth > 0) { if (t[j] === '(') depth++; else if (t[j] === ')') depth--; j++; }
+      args.push(t.slice(i + 5, j - 1)); i = j;
+    }
+    for (var a = 0; a < args.length; a++) {
+      var inner = args[a];
+      if (inner.indexOf('sqrt') >= 0 || inner.indexOf('/') >= 0 || inner.indexOf('^') >= 0) return true;
+    }
+    /* Rationalised but un-reduced coefficient: N*sqrt(d)/M with gcd > 1. */
+    var m, re = /(\d+)\*sqrt\(\d+\)\/(\d+)/g;
+    while ((m = re.exec(t))) if (igcd(Number(m[1]), Number(m[2])) > 1) return true;
+    /* A surd left in a denominator, e.g. 1/(2+sqrt(3)), needs rationalising. */
+    var dpos = t.lastIndexOf('/');
+    if (dpos > 0 && t.slice(dpos + 1).indexOf('sqrt') >= 0) return true;
+    /* A power of a surd expression, e.g. ((sqrt(7)-sqrt(3))/2)^2, expands
+       to a flat surd form; the engine handles integer powers exactly. */
+    if (/\^\d+/.test(t) && t.indexOf('sqrt') >= 0) return true;
+    return false;
+  }
+  function denestRadical(expr) {
+    var ast;
+    try { ast = math.parse(String(expr)); } catch (e) { return null; }
+    var surds = sFromAst(ast);
+    if (!surds) return null;
+    var out = sToExpr(surds);
+    if (!out || out.replace(/\s/g, '') === String(expr).replace(/\s/g, '')) return null;
+    var a = evalNum(expr, {}), b = evalNum(out, {});
+    if (!finite(a) || !finite(b) || !close(a, b)) return null;
+    return out;
+  }
+
   function canonicalExact(raw) {
     /* The rewrite rules below only touch literal numeric subexpressions, so
        they are safe for symbolic inputs too: sqrt(8)*x -> (2*sqrt(2))*x. */
@@ -1104,7 +1745,28 @@
     } else return null;
     if (!isFinite(q)) return null;
     exact = gammaHalfString(q);
-    if (!exact) return null;
+    if (!exact) {
+      /* Non half-integer factorial / Gamma: no simple closed form exists, so
+         return a clearly labelled numerical value (never echo the input).
+         gamma has poles at non-positive integers; those stay undefined. */
+      var isPole = q <= 0 && Math.abs(q - Math.round(q)) < 1e-12;
+      var gv;
+      try { gv = math.evaluate('gamma(' + q + ')'); }
+      catch (e) { gv = NaN; }
+      if (isPole) return failure('undefined', raw);
+      if (typeof gv === 'object' && gv && typeof gv.re === 'number') gv = Math.abs(gv.im) < 1e-9 ? gv.re : NaN;
+      if (!finite(gv)) return null;
+      var gStr = significantDigits(gv);
+      var gSteps = [
+        S('GAMMA_NUMERICAL', raw, 'Gamma(' + q + ')', 'definition',
+          { payload: { verified: true, gammaArgument: q }, check: 'definition' }),
+        S('NUMERICAL_GAMMA', 'Gamma(' + q + ')', gStr, 'oracle',
+          { payload: { verified: true, numeric: gv }, check: 'numerical_evaluation' })
+      ];
+      return result('numerical_gamma', 'L1', gStr,
+        [{ id: 'GAMMA_EVALUATION', steps: gSteps }], null, ['numerical'],
+        '\u2248 ' + gStr);
+    }
     /* math.js rejects (-0.5)! outright; compare against gamma(q) instead
        of evaluating the original factorial token. */
     var refVal;
@@ -1370,14 +2032,28 @@
     }
 
     var symbolic = hasVariables(raw);
-    var canonical = simplifyStr(raw);
+    /* Denest nested radicals BEFORE simplifyStr, which would otherwise fold
+       sqrt((5-sqrt(21))/2) into a lossy decimal. The engine only accepts an
+       exact result equal to the input, so this is safe for all other cases. */
+    var preDenest = null;
+    if (!symbolic && radicalNeedsWork(raw)) {
+      preDenest = denestRadical(raw);
+    }
+    var canonical = preDenest || simplifyStr(raw);
     if (!parseOK(canonical)) canonical = raw;
-    /* A mere reordering of terms is not a derivation step. */
-    if (canonical !== raw && canonical.replace(/\s/g, '').length >= raw.replace(/\s/g, '').length) {
+    /* A surd rationalisation (sqrt(a)/sqrt(b) -> sqrt(ab)/b) is a real
+       rewrite, not a mere reordering, even when slightly longer. */
+    var surdRewrite = !preDenest && canonical !== raw && symbolic &&
+      /sqrt\(/.test(raw) && /\/\s*\(?\s*sqrt\(/.test(raw);
+    if (!preDenest && !surdRewrite && canonical !== raw &&
+        canonical.replace(/\s/g, '').length >= raw.replace(/\s/g, '').length) {
       canonical = raw;
     }
     var steps = preSteps.slice();
-    if (canonical !== raw && equivalent(raw, canonical)) {
+    if (preDenest) {
+      steps.push(S('DENEST_RADICAL', raw, preDenest, 'oracle',
+        { payload: { verified: true }, check: 'numeric_equivalence_sampling' }));
+    } else if (canonical !== raw && equivalent(raw, canonical)) {
       steps.push(S('COMBINE_LIKE_TERMS', raw, canonical, 'identity',
         { check: 'simplify(before-after)=0' }));
     }
@@ -1385,6 +2061,24 @@
     if (combined && combined !== canonical) {
       steps.push(OStep('COMMON_DENOMINATOR', canonical, combined, 'numeric_sampling'));
       canonical = combined;
+    }
+    /* Polynomial normalisation. Cancel a common factor first (a rational
+       function that reduces to a polynomial), then expand products/powers
+       and collect like terms. Every rewrite is checked by numeric sampling
+       before it is accepted, so an incorrect transform never reaches the UI. */
+    if (symbolic && astComplexity(canonical) <= 400) {
+      var norm = cancelRational(canonical);
+      var normRule = 'CANCEL_COMMON_FACTOR';
+      if (!norm) { norm = expandPolynomial(canonical); normRule = 'EXPAND_BY_DISTRIBUTIVITY'; }
+      var isMulti = !norm && /[xyz]/.test(canonical) && detectVariables(canonical).length > 1;
+      if (!norm) { norm = multiPolyExpand(canonical); normRule = 'EXPAND_BY_DISTRIBUTIVITY'; }
+      var normOK = norm && norm !== canonical &&
+        (isMulti ? multiEquivalent(canonical, norm) : equivalent(canonical, norm));
+      if (normOK) {
+        steps.push(S(normRule, canonical, norm, 'identity',
+          { payload: { verified: true }, check: 'polynomial_normal_form' }));
+        canonical = norm;
+      }
     }
     /* Pythagorean identities: sin^2+cos^2 and cosh^2-sinh^2. */
     if (/sin\s*\(/.test(canonical) && /cos\s*\(/.test(canonical) &&
@@ -1398,6 +2092,8 @@
         payload: { verified: true }, check: 'identity_sampling' }));
       canonical = '1';
     }
+
+    var didDenest = !!preDenest;
 
     var answer = canonical, notes = [], detail = '';
     if (!symbolic) {
@@ -1420,8 +2116,10 @@
                 payload: { verified: true }, check: 'exact_evaluation' }));
             }
           } else {
-            /* Keep the exact symbolic form. The decimal is only a note. */
-            answer = raw;
+            /* Keep the exact symbolic form. The decimal is only a note.
+               If a radical was denested, keep that normal form rather than
+               reverting to the original (unreduced) expression. */
+            answer = didDenest ? canonical : raw;
             notes = ['approx'];
             detail = '\u2248 ' + significantDigits(val);
           }
@@ -1800,6 +2498,112 @@
       [{ id: 'INVERSE_TRIG_PLUS_PERIODICITY', steps: steps }], null, ['exact']);
   }
 
+  /* Solve equations that are a pure function of one trig atom sin/cos/tan of
+     the variable, e.g. |k*sin(x)/sqrt(a*sin(x)^2+b)| = c. Substitute u for the
+     atom, solve the resulting one-variable equation numerically (including
+     tangential roots at the domain ends), then emit the general periodic
+     solution for sin(x)=u / cos(x)=u / tan(x)=u. */
+  function trigSubEquation(lhs, rhs) {
+    var f = '(' + lhs + ') - (' + rhs + ')';
+    var ast;
+    try { ast = math.parse(f); } catch (e) { return null; }
+    var fnName = null, mixed = false, count = 0;
+    ast.traverse(function (n) {
+      if (n.isFunctionNode && ['sin', 'cos', 'tan'].indexOf(n.name) >= 0 && n.args.length === 1) {
+        var a = n.args[0];
+        if (a.isSymbolNode && a.name === 'x') {
+          if (fnName === null) fnName = n.name;
+          if (n.name !== fnName) mixed = true;
+          count++;
+        } else mixed = true;
+      }
+    });
+    if (mixed || !fnName || !count) return null;
+    /* Replace every fn(x) with a plain symbol U. */
+    var uAst = ast.transform(function (n) {
+      if (n.isFunctionNode && n.name === fnName && n.args.length === 1) {
+        var a = n.args[0];
+        if (a.isSymbolNode && a.name === 'x') return math.parse('U');
+      }
+      return n;
+    });
+    var fU = uAst.toString();
+    function g(u) { return evalNum(fU, { U: u }); }
+    var lo = (fnName === 'tan') ? -12 : -1, hi = (fnName === 'tan') ? 12 : 1;
+    /* Dense scan for sign changes plus a check of the endpoints, since a
+       tangential root (|sin(x)| at its extremum) has no sign change. */
+    var N = 1200, xs = [], prev = lo, pv = g(lo), roots = [], i;
+    if (finite(pv) && Math.abs(pv) < 1e-8) roots.push(lo);
+    for (i = 1; i <= N; i++) {
+      var u = lo + (hi - lo) * i / N, cv = g(u);
+      if (finite(pv) && finite(cv) && pv * cv < 0) {
+        var a = prev, b = u, fa = pv;
+        for (var j = 0; j < 60; j++) {
+          var mid = (a + b) / 2, fm = g(mid);
+          if (!finite(fm)) break;
+          if (fa * fm <= 0) b = mid; else { a = mid; fa = fm; }
+        }
+        roots.push((a + b) / 2);
+      }
+      if (finite(cv) && Math.abs(cv) < 1e-8) roots.push(u);
+      prev = u; pv = cv;
+    }
+    if (finite(pv) && Math.abs(pv) < 1e-8) roots.push(hi);
+    /* De-duplicate. */
+    var uniq = [];
+    for (i = 0; i < roots.length; i++) {
+      var dup = false;
+      for (var k = 0; k < uniq.length; k++) if (Math.abs(uniq[k] - roots[i]) < 1e-5) dup = true;
+      if (!dup) uniq.push(roots[i]);
+    }
+    if (!uniq.length) return null;
+    /* Map each u root to the general solution of fn(x) = u. */
+    function family(fn, u) {
+      var au, near = function (v) { return Math.abs(u - v) < 1e-6; };
+      if (fn === 'sin') {
+        if (near(0)) return 'x = k*pi';
+        if (near(1)) return 'x = pi/2 + 2*k*pi';
+        if (near(-1)) return 'x = -pi/2 + 2*k*pi';
+        au = 'asin(' + rationalize(u).s + ')';
+        return 'x = ' + au + ' + 2*k*pi ; x = pi - (' + au + ') + 2*k*pi';
+      }
+      if (fn === 'cos') {
+        if (near(0)) return 'x = pi/2 + k*pi';
+        if (near(1)) return 'x = 2*k*pi';
+        if (near(-1)) return 'x = pi + 2*k*pi';
+        au = 'acos(' + rationalize(u).s + ')';
+        return 'x = ' + au + ' + 2*k*pi ; x = -(' + au + ') + 2*k*pi';
+      }
+      au = 'atan(' + rationalize(u).s + ')';
+      return 'x = ' + au + ' + k*pi';
+    }
+    /* Back-substitute a representative x from each family to certify. */
+    var answerParts = [], certified = [];
+    for (i = 0; i < uniq.length; i++) {
+      var rep = fnName === 'sin' ? Math.asin(Math.max(-1, Math.min(1, uniq[i])))
+        : fnName === 'cos' ? Math.acos(Math.max(-1, Math.min(1, uniq[i])))
+        : Math.atan(uniq[i]);
+      var rv = evalNum(f, { x: rep });
+      if (!finite(rv) || Math.abs(rv) > 1e-5) continue;
+      certified.push(uniq[i]);
+      answerParts.push(family(fnName, uniq[i]));
+    }
+    if (!answerParts.length) return null;
+    var answer = answerParts.join(' ; ');
+    var steps = [
+      S('TRIG_SUBSTITUTION', f + ' = 0', fU + ' = 0 (u = ' + fnName + '(x))', 'definition',
+        { payload: { verified: true, atom: fnName }, check: 'substitution' }),
+      S('SOLVE_SUBSTITUTED', fU + ' = 0', 'u = ' + certified.map(function (u) { return rationalize(u).s; }).join(', '),
+        'solution_set', { payload: { verified: true, roots: certified.map(function (u) { return rationalize(u).s; }) },
+          check: 'one_variable_scan' }),
+      S('INVERSE_TRIG_PLUS_PERIODICITY', 'u = ' + fnName + '(x)', answer, 'solution_set',
+        { payload: { verified: true, periodic: true, backSubstitution: true },
+          check: 'periodicity_and_back_substitution' })
+    ];
+    return result('trigonometric_equation', 'L2', answer,
+      [{ id: 'TRIG_SUBSTITUTION_PERIODIC', steps: steps }], null, ['exact']);
+  }
+
   /* Sign-change brackets with the actual endpoint values, so the numeric
      method can be explained instead of presented as an unexplained oracle. */
   /* Small exact rational arithmetic. A system such as
@@ -1961,7 +2765,7 @@
     if (detectVariables(c0).length) return null;
     var coeffs = [];
     for (var i = 0; i < vars.length; i++) {
-      try { coeffs.push(symNorm(math.derivative(f, vars[i]).toString())); }
+      try { coeffs.push(symNorm(safeDerivStr(f, vars[i]))); }
       catch (e) { return null; }
     }
     var bad = coeffs.some(function (c) {
@@ -2119,8 +2923,152 @@
       freeCols.length ? ['parametric'] : []);
   }
 
+  /* Substitute variables with numbers in a math.js AST without evaluating
+     radicals, so sqrt(3) stays symbolic in the resulting string. */
+  function astSub(node, map) {
+    return node.transform(function (n) {
+      if (n.isSymbolNode && Object.prototype.hasOwnProperty.call(map, n.name))
+        return new math.ConstantNode(map[n.name]);
+      return n;
+    }).toString();
+  }
+  /* Extract affine coefficients as exact surds (Q(sqrt(d))), avoiding the
+     decimalisation math.simplify applies to sqrt constants. Returns
+     { c0, coeffs } where each is a surd term array, or null. */
+  function surdAffine(f, vars) {
+    var ast;
+    try { ast = math.parse(f); } catch (e) { return null; }
+    var zero = {}, i, j;
+    vars.forEach(function (v) { zero[v] = 0; });
+    var c0txt = astSub(ast, zero);
+    var c0 = sFromAst(math.parse(c0txt));
+    if (!c0) return null;
+    var coeffs = [];
+    for (j = 0; j < vars.length; j++) {
+      var m = {}; for (var k in zero) m[k] = zero[k];
+      m[vars[j]] = 1;
+      var f1txt = '(' + astSub(ast, m) + ') - (' + c0txt + ')';
+      var cj = sFromAst(math.parse(f1txt));
+      if (!cj) return null;
+      coeffs.push(cj);
+    }
+    /* Certify affinity numerically: f at a two-variable probe must match. */
+    var probe = {}; vars.forEach(function (v, vi) { probe[v] = vi % 2 ? 2 : -1; });
+    var fv = evalScope(f, vars, vars.map(function (v) { return probe[v]; }));
+    if (!isFinite(fv)) return null;
+    var expect = symVal(sToExpr(c0));
+    for (i = 0; i < vars.length; i++) {
+      var cval = symVal(sToExpr(coeffs[i]));
+      if (!finite(cval) || !finite(expect)) return null;
+      expect += cval * probe[vars[i]];
+    }
+    if (Math.abs(fv - expect) > 1e-5 * (1 + Math.abs(fv))) return null;
+    return { c0: c0, coeffs: coeffs };
+  }
+  /* Exact Gaussian elimination over surds for small linear systems whose
+     coefficients are quadratic surds (e.g. sqrt(3)). Falls back to null when
+     the field is more complex than the surd engine can divide exactly. */
+  function surdLinearSystem(parts, vars) {
+    var m = vars.length;
+    if (parts.length > 6 || m > 6) return null;
+    var aug = [], fs = [];
+    for (var i = 0; i < parts.length; i++) {
+      var rel = splitRelation(parts[i]);
+      if (!rel || rel.op !== '=') return null;
+      var f = '(' + rel.lhs + ') - (' + rel.rhs + ')';
+      var li = surdAffine(f, vars);
+      if (!li) return null;
+      fs.push(f);
+      aug.push(li.coeffs.concat([sNeg(li.c0)]));
+    }
+    var sZero = function (a) { return !a || !a.length; };
+    var matStr = '[[' + aug.map(function (r) {
+      return r.map(function (c) { return sToExpr(c); }).join(' , ');
+    }).join('],[') + ']]';
+    var steps = [S('AUGMENTED_MATRIX', parts.join(' ; '), matStr, 'structural',
+      { payload: { matrix: matStr, vars: vars.slice(), surd: true } })];
+    var pivots = [], pivotRow = 0, col, j, r2;
+    for (col = 0; col < m && pivotRow < parts.length; col++) {
+      var piv = -1;
+      for (var rr = pivotRow; rr < parts.length; rr++)
+        if (!sZero(aug[rr][col])) { piv = rr; break; }
+      if (piv < 0) continue;
+      if (piv !== pivotRow) {
+        var tmp = aug[piv]; aug[piv] = aug[pivotRow]; aug[pivotRow] = tmp;
+        steps.push(S('ROW_SWAP', matStr, '[[' + aug.map(function (r) {
+          return r.map(function (c) { return sToExpr(c); }).join(' , ');
+        }).join('],[') + ']]', 'structural', { payload: { rows: [piv, pivotRow] } }));
+      }
+      var pv = aug[pivotRow][col];
+      for (j = col; j <= m; j++) {
+        var d = sDiv(aug[pivotRow][j], pv);
+        if (!d) return null;
+        aug[pivotRow][j] = d;
+      }
+      for (r2 = 0; r2 < parts.length; r2++) {
+        if (r2 === pivotRow || sZero(aug[r2][col])) continue;
+        var fac = aug[r2][col];
+        for (j = col; j <= m; j++) {
+          var upd = sSub(aug[r2][j], sMul(fac, aug[pivotRow][j]));
+          if (!upd) return null;
+          aug[r2][j] = upd;
+        }
+      }
+      pivots.push(col); pivotRow++;
+    }
+    for (i = 0; i < parts.length; i++) {
+      var allZero = true;
+      for (j = 0; j < m; j++) if (!sZero(aug[i][j])) { allZero = false; break; }
+      if (allZero && !sZero(aug[i][m])) {
+        return result('linear_system', 'L2', '\u2205',
+          [{ id: 'GAUSSIAN_ELIMINATION', steps: steps }], null, []);
+      }
+    }
+    var free = [];
+    for (j = 0; j < m; j++) if (pivots.indexOf(j) < 0) free.push(j);
+    var assigns = vars.map(function (v, vi) {
+      var pi = pivots.indexOf(vi);
+      if (pi < 0) return v + ' = t' + (free.indexOf(vi) + 1);
+      var expr = sToExpr(aug[pi][m]);
+      var terms = '';
+      for (var fc = 0; fc < free.length; fc++) {
+        var c = aug[pi][free[fc]];
+        if (sZero(c)) continue;
+        var neg = sToExpr(sNeg(c));
+        terms += (neg.charAt(0) === '-' ? ' - ' : ' + ') + neg.replace(/^-/, '') + '*t' + (fc + 1);
+      }
+      return v + ' = ' + (expr === '0' && terms ? terms.replace(/^\s*[+-]\s*/, '') : expr) + terms;
+    });
+    var answer = assigns.join(', ');
+    /* Back-substitute numerically to certify the solution. */
+    var ok = true;
+    for (i = 0; i < fs.length; i++) {
+      var vals = [];
+      for (j = 0; j < m; j++) {
+        var vi2 = vars.indexOf(vars[j]);
+        var pi2 = pivots.indexOf(vi2);
+        if (pi2 >= 0) vals[j] = symVal(sToExpr(aug[pi2][m]));
+        else vals[j] = 0;
+      }
+      var rv = evalScope(fs[i], vars, vals);
+      if (!isFinite(rv) || Math.abs(rv) > 1e-5) { ok = false; break; }
+    }
+    if (!ok) return null;
+    return result('linear_system', 'L2', answer,
+      [{ id: 'GAUSSIAN_ELIMINATION', steps: steps }], null,
+      free.length ? ['parametric'] : []);
+  }
+
   function topicLinearSystem(parts) {
     parts = parts.filter(function (x) { return String(x).trim(); });
+    /* Expand any chained equality inside a system part: a=b=c -> a=b ; b=c. */
+    var expanded = [];
+    for (var ep = 0; ep < parts.length; ep++) {
+      var chain = chainedEqualitySystem(parts[ep]);
+      if (chain) expanded = expanded.concat(chain.split(';').map(function (s) { return s.trim(); }));
+      else expanded.push(parts[ep]);
+    }
+    parts = expanded.filter(function (x) { return String(x).trim(); });
     if (!parts.length || parts.length > 8) return null;
     /* Collect every free symbol in source order: x,y,z but also a,b,c. */
     var vars = [];
@@ -2130,6 +3078,12 @@
       });
     });
     if (!vars.length || vars.length > 8) return null;
+    /* Quadratic-surd coefficients (sqrt(n)) are solved exactly by the surd
+       engine, preserving closed forms such as 6*sqrt(3)/5. */
+    if (/sqrt\(/.test(parts.join(' '))) {
+      var surdSol = surdLinearSystem(parts, vars);
+      if (surdSol) return surdSol;
+    }
     /* Transcendental coefficients (pi, e) cannot be represented by the
        numeric fraction kernel; use symbolic elimination instead. */
     var joined = parts.join(' ; ');
@@ -2915,6 +3869,9 @@
     if (/sin\(|cos\(|tan\(/i.test(f)) {
       var tr = topicTrigEquation(r.lhs, r.rhs);
       if (tr) return tr;
+      /* Compound equations that are a pure function of one trig atom. */
+      var tse = trigSubEquation(r.lhs, r.rhs);
+      if (tse) return tse;
     }
     var allRoots = topicPolynomialAllRoots(r.lhs, r.rhs);
     if (allRoots) return allRoots;
@@ -3230,7 +4187,7 @@
   function diffTree(node, depth) {
     depth = depth || 0;
     var before = node.toString();
-    var reference = math.derivative(node, 'x').toString();
+    var reference = safeDerivStr(node, 'x');
     if (depth > 6) {
       return { value: reference, steps: [S('ORACLE_DIFF', before, reference, 'oracle', {
         payload: { verified: equivalent(reference, reference) }, check: 'diff(before,x)-after=0' })] };
@@ -3291,7 +4248,7 @@
       var name = node.name, inner = node.args[0];
       if (['sin', 'cos', 'exp', 'log', 'tan', 'sqrt'].indexOf(name) >= 0) {
         var outerRef;
-        try { outerRef = math.derivative(math.parse(name + '(u)'), 'u').toString(); } catch (e) { outerRef = null; }
+        try { outerRef = safeDerivStr(math.parse(name + '(u)'), 'u'); } catch (e) { outerRef = null; }
         if (outerRef) {
           var outerAtInner = outerRef.replace(/\bu\b/g, '(' + inner.toString() + ')');
           var si = diffTree(inner, depth + 1);
@@ -3330,7 +4287,7 @@
     if (!parseOK(raw)) return failure('invalid', raw);
     var node = math.parse(raw);
     var tree = diffTree(node, 0);
-    var final = math.derivative(node, 'x').toString();
+    var final = safeDerivStr(node, 'x');
     var steps = tree.steps;
     steps.push(S('DERIVATIVE_RESULT', raw, final, 'oracle', {
       payload: { verified: equivalent(tree.value, final) }, check: 'diff(before,x)-after=0'
@@ -3402,6 +4359,13 @@
     [/^sin\(x\)\s*\^\s*2$/, 'x/2 - sin(2*x)/4', 'TRIGONOMETRIC_INTEGRAL'],
     [/^cos\(x\)\s*\^\s*2$/, 'x/2 + sin(2*x)/4', 'TRIGONOMETRIC_INTEGRAL'],
     [/^tan\(x\)\s*\^\s*2$/, 'tan(x) - x', 'TRIGONOMETRIC_INTEGRAL'],
+    /* Product-to-sum integrands: verified by differentiating the primitive. */
+    [/^sin\(x\)\s*\*\s*cos\(x\)$/, 'sin(x)^2/2', 'TRIG_PRODUCT_TO_SUM'],
+    [/^cos\(x\)\s*\*\s*sin\(x\)$/, 'sin(x)^2/2', 'TRIG_PRODUCT_TO_SUM'],
+    [/^sin\(x\)\s*\*\s*sin\(x\)$/, 'x/2 - sin(2*x)/4', 'TRIG_PRODUCT_TO_SUM'],
+    [/^cos\(x\)\s*\*\s*cos\(x\)$/, 'x/2 + sin(2*x)/4', 'TRIG_PRODUCT_TO_SUM'],
+    [/^sin\(2\s*\*\s*x\)$/, '-cos(2*x)/2', 'TRIGONOMETRIC_INTEGRAL'],
+    [/^cos\(2\s*\*\s*x\)$/, 'sin(2*x)/2', 'TRIGONOMETRIC_INTEGRAL'],
     [/^1\s*\/\s*\(1\s*\+\s*x\s*\^\s*2\)$/, 'atan(x)', 'ANTIDERIVATIVE'],
     [/^1\s*\/\s*\(1\s*-\s*x\s*\^\s*2\)$/, 'atanh(x)', 'ANTIDERIVATIVE'],
     [/^1\s*\/\s*sqrt\(1\s*-\s*x\s*\^\s*2\)$/, 'asin(x)', 'ANTIDERIVATIVE'],
@@ -3418,7 +4382,7 @@
       if (!tp[0].test(before)) continue;
       var Fx = tp[1];
       try {
-        if (equivalent(math.derivative(Fx, 'x').toString(), before)) {
+        if (equivalent(safeDerivStr(Fx, 'x'), before)) {
           return { value: Fx, steps: [S(tp[2], before, Fx, 'oracle', {
             payload: { verified: true }, check: 'diff(F,x)-f=0' })] };
         }
@@ -3437,7 +4401,7 @@
       }
       if (finite(pw) && !close(pw, -1)) {
         var powVal = 'x^(' + (pw + 1) + ')/(' + (pw + 1) + ')';
-        if (equivalent(math.derivative(powVal, 'x').toString(), before)) {
+        if (equivalent(safeDerivStr(powVal, 'x'), before)) {
           return { value: powVal, steps: [S('POWER_RULE_INTEGRAL', before, powVal, 'oracle', {
             payload: { verified: true }, check: 'diff(F,x)-f=0' })] };
         }
@@ -3453,7 +4417,7 @@
       var cRec = num(node.args[0].value);
       if (finite(cRec)) {
         var recF = (close(cRec, 1) ? '' : cRec + '*') + 'log(x)';
-        if (equivalent(math.derivative(recF, 'x').toString(), before)) {
+        if (equivalent(safeDerivStr(recF, 'x'), before)) {
           return { value: recF, steps: [S('RECIPROCAL_INTEGRAL', before, recF, 'oracle', {
             payload: { verified: true }, check: 'diff(F,x)-f=0' })] };
         }
@@ -3468,7 +4432,7 @@
         /* d/dx [2c*sqrt(x)] = c/sqrt(x); the coefficient is 2c, not c. */
         var coeff = 2 * cRt;
         var rtF = (close(coeff, 1) ? '' : coeff + '*') + 'sqrt(x)';
-        if (equivalent(math.derivative(rtF, 'x').toString(), before)) {
+        if (equivalent(safeDerivStr(rtF, 'x'), before)) {
           return { value: rtF, steps: [S('ROOT_RECIPROCAL_INTEGRAL', before, rtF, 'oracle', {
             payload: { verified: true }, check: 'diff(F,x)-f=0' })] };
         }
@@ -3489,7 +4453,7 @@
       var kk = linearCoeffOfX(node.args[0]);
       if (finite(kk) && !close(kk, 0)) {
         var expVal = 'exp(' + node.args[0].toString() + ')/(' + kk + ')';
-        if (equivalent(math.derivative(expVal, 'x').toString(), before)) {
+        if (equivalent(safeDerivStr(expVal, 'x'), before)) {
           return { value: expVal, steps: [S('EXPONENTIAL_INTEGRAL', before, expVal, 'oracle', {
             payload: { verified: true }, check: 'diff(F,x)-f=0' })] };
         }
@@ -3499,13 +4463,13 @@
     if (node.isConstantNode && typeof node.value === 'number') {
       var v = node.value;
       return { value: v + '*x', steps: [S('POWER_RULE_INTEGRAL', before, v + '*x', 'oracle', {
-        payload: { verified: equivalent(math.derivative(v + '*x', 'x').toString(), before) },
+        payload: { verified: equivalent(safeDerivStr(v + '*x', 'x'), before) },
         check: 'diff(F,x)-f=0' })] };
     }
 
     if (node.isSymbolNode && node.name === 'x') {
       return { value: 'x^2/2', steps: [S('POWER_RULE_INTEGRAL', before, 'x^2/2', 'oracle', {
-        payload: { verified: equivalent(math.derivative('x^2/2', 'x').toString(), before) },
+        payload: { verified: equivalent(safeDerivStr('x^2/2', 'x'), before) },
         check: 'diff(F,x)-f=0' })] };
     }
 
@@ -3519,7 +4483,7 @@
       }
       var val = parts.join(' + ');
       return { value: val, steps: [S('INTEGRATION_BY_LINEARITY', before, val, 'oracle', {
-        payload: { verified: equivalent(math.derivative(val, 'x').toString(), before) },
+        payload: { verified: equivalent(safeDerivStr(val, 'x'), before) },
         check: 'diff(F,x)-f=0', children: kids })] };
     }
 
@@ -3531,7 +4495,7 @@
         var den = num(node.args[1].value);
         var divVal = '(' + numSub.value + ')/' + den;
         return { value: divVal, steps: [S('INTEGRATION_BY_LINEARITY', before, divVal, 'oracle', {
-          payload: { verified: equivalent(math.derivative(divVal, 'x').toString(), before) },
+          payload: { verified: equivalent(safeDerivStr(divVal, 'x'), before) },
           check: 'diff(F,x)-f=0', children: numSub.steps })] };
       }
     }
@@ -3545,7 +4509,7 @@
         if (s2) {
           var val2 = '(' + L.toString() + ')*(' + s2.value + ')';
           return { value: val2, steps: [S('INTEGRATION_BY_LINEARITY', before, val2, 'oracle', {
-            payload: { verified: equivalent(math.derivative(val2, 'x').toString(), before) },
+            payload: { verified: equivalent(safeDerivStr(val2, 'x'), before) },
             check: 'diff(F,x)-f=0', children: s2.steps })] };
         }
       }
@@ -3567,7 +4531,7 @@
         if (G) {
           var gInt = integrateTree(math.parse(G), depth + 1);
           var ibp = 'x*(' + G + ') - (' + (gInt ? gInt.value : G) + ')';
-          var ok = equivalent(math.derivative(ibp, 'x').toString(), before);
+          var ok = equivalent(safeDerivStr(ibp, 'x'), before);
           if (ok) {
             return { value: ibp, steps: [S('INTEGRATION_BY_PARTS', before, ibp, 'oracle', {
               payload: { verified: true, u: 'x', dv: before, v: G },
@@ -3587,7 +4551,7 @@
         }
         var F = 'x^' + (n + 1) + '/' + (n + 1);
         return { value: F, steps: [S('POWER_RULE_INTEGRAL', before, F, 'oracle', {
-          payload: { verified: equivalent(math.derivative(F, 'x').toString(), before) },
+          payload: { verified: equivalent(safeDerivStr(F, 'x'), before) },
           guard: [guard('nonzero', String(n + 1), !close(n + 1, 0))], check: 'diff(F,x)-f=0' })] };
       }
     }
@@ -3607,7 +4571,7 @@
       };
       if (table[fn] && !close(k, 0)) {
         var Fv = table[fn];
-        if (equivalent(math.derivative(Fv, 'x').toString(), before)) {
+        if (equivalent(safeDerivStr(Fv, 'x'), before)) {
           return { value: Fv, steps: [S(fn === 'exp' ? 'EXPONENTIAL_INTEGRAL' : 'TRIGONOMETRIC_INTEGRAL',
             before, Fv, 'oracle', {
             payload: { verified: true, substitution_coefficient: k }, check: 'diff(F,x)-f=0' })] };
@@ -3616,7 +4580,7 @@
       if (fn === 'log' && innerExpr.isSymbolNode && innerExpr.name === 'x') {
         var Fl = 'x*log(x) - x';
         return { value: Fl, steps: [S('INTEGRATION_BY_PARTS', before, Fl, 'oracle', {
-          payload: { verified: equivalent(math.derivative(Fl, 'x').toString(), before) },
+          payload: { verified: equivalent(safeDerivStr(Fl, 'x'), before) },
           check: 'diff(F,x)-f=0' })] };
       }
     }
@@ -3647,7 +4611,7 @@
     var F = tree.value;
     var steps = tree.steps.slice();
     steps.push(S('ANTIDERIVATIVE', raw, F, 'oracle', {
-      payload: { verified: equivalent(math.derivative(F, 'x').toString(), raw),
+      payload: { verified: equivalent(safeDerivStr(F, 'x'), raw),
         constant_of_integration: 'C' }, check: 'diff(F,x)-f=0'
     }));
     var canonical = simplifyStr(F);
@@ -3724,7 +4688,7 @@
         var F = tree.value;
         steps = tree.steps.concat(steps);
         steps.push(S('ANTIDERIVATIVE', raw, F, 'oracle', {
-          payload: { verified: equivalent(math.derivative(F, 'x').toString(), raw) },
+          payload: { verified: equivalent(safeDerivStr(F, 'x'), raw) },
           check: 'diff(F,x)-f=0'
         }));
         if (finite(limFA) && finite(limFB)) exact = limFB - limFA;
@@ -3767,7 +4731,7 @@
       exact = upper - lower;
       steps = tree.steps.slice();
       steps.push(S('ANTIDERIVATIVE', raw, F, 'oracle', {
-        payload: { verified: equivalent(math.derivative(F, 'x').toString(), raw) }, check: 'diff(F,x)-f=0'
+        payload: { verified: equivalent(safeDerivStr(F, 'x'), raw) }, check: 'diff(F,x)-f=0'
       }));
       steps.push(S('EVALUATE_ENDPOINTS', F, 'F(' + exactLimitValue(b) + ') - F(' + exactLimitValue(a) + ')',
         'definition', { payload: { upper: upper, lower: lower, a: a, b: b } }));
@@ -3779,7 +4743,7 @@
         /* Closed Simpson is unusable at a singular endpoint. The result is
            still certified by F' = f plus finite one-sided endpoint limits. */
         var dOK = false;
-        try { dOK = equivalent(math.derivative(F, 'x').toString(), raw); }
+        try { dOK = equivalent(safeDerivStr(F, 'x'), raw); }
         catch (eD) { dOK = false; }
         ftcVerified = finite(exact) && dOK && finite(lower) && finite(upper);
         ftcCheck = 'endpoint_limit_and_antiderivative';
@@ -4143,7 +5107,7 @@
     }
     if (!solution) return failure('unsupported', s);
     var res = evalNum('diff(' + solution + ', x) - (' + s + ')', {});
-    var check = equivalent(math.derivative(solution, 'x').toString(),
+    var check = equivalent(safeDerivStr(solution, 'x'),
       kind === 'first_order_linear_homogeneous' ? s.replace(/y/g, '(' + solution + ')') : s);
     var steps = [
       S('CLASSIFY_ODE', "y' = " + s, 'k = ' + (km ? Number(km[1]) : 1), 'definition',
@@ -4901,11 +5865,17 @@
 
   function normalizeExpr(e) {
     return String(e)
+      /* "ln 5" without parentheses -> ln(5); only for a simple trailing atom. */
+      .replace(/\bln\s+(-?\d+(?:\.\d+)?|[a-z]+)(?![\w(])/g, 'ln($1)')
       .replace(/\bln\s*\(/g, 'log(')
       .replace(/\u2212/g, '-')
       .replace(/\u00d7/g, '*')
       .replace(/\u00f7/g, '/')
       .replace(/\u00b7/g, '*')
+      .replace(/\u2022/g, '*')   /* bullet • */
+      .replace(/\u22c5/g, '*')   /* dot operator ⋅ */
+      .replace(/\u00a0/g, ' ')   /* non-breaking space */
+      .replace(/\u2212/g, '-')
       .replace(/\u03c0/g, 'pi')
       .trim();
   }
@@ -5058,6 +6028,11 @@
       if (!Number.isInteger(n) || !Number.isInteger(k) ||
           n < 0 || k < 0 || k > n) return true;
     }
+    /* factorial(n) and postfix n! of a non-positive integer are undefined. */
+    var f, fre = /\bfactorial\s*\(\s*(-?\d+)\s*\)/g;
+    while ((f = fre.exec(expr))) if (Number(f[1]) < 0) return true;
+    var pre = /(^|[^\d.])(-\d+)\s*!/g;
+    while ((f = pre.exec(expr))) if (Number(f[2]) < 0) return true;
     return false;
   }
 
@@ -5285,6 +6260,7 @@
     /* Mathematically undefined inputs are not syntax errors and not a
        capability limit: the answer card should say Undefined outright. */
     if (/\b(?:undefined|null|NaN)\b/.test(expr) || hasZeroDenominator(expr) ||
+        /(?:\b0\b|\(\s*0\s*\))\s*\^\s*\(?\s*-\d/.test(expr) ||
         /\b(?:log|ln)\s*\(\s*0(?:\.0+)?\s*(?:,|\))/.test(expr) ||
         badCombinatorics(expr) || undefinedTrig(expr)) {
       return failure('undefined', expr);

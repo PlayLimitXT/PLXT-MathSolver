@@ -9,7 +9,8 @@ const { pathToFileURL } = require('url');
 const ROOT = path.resolve(__dirname, '..');
 const URL = process.env.PLXT_URL ||
   pathToFileURL(path.join(ROOT, 'index.html')).href;
-const CASES = JSON.parse(fs.readFileSync(path.join(__dirname, 'truth-table.json'), 'utf-8')).cases;
+const CASE_FILE = process.env.PLXT_CASES || path.join(__dirname, 'truth-table.json');
+const CASES = JSON.parse(fs.readFileSync(CASE_FILE, 'utf-8')).cases;
 const OUT = process.env.PLXT_RESULTS || path.join(__dirname, '.cache', 'truth-run.json');
 const CHROME = process.env.PLXT_CHROME ||
   (fs.existsSync('/usr/local/bin/chromium') ? '/usr/local/bin/chromium' : undefined);

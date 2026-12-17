@@ -67,6 +67,31 @@ const CHROME = process.env.PLXT_CHROME ||
     return { before, after, unchangedBrand: before.logo === after.logo };
   });
 
-  console.log(JSON.stringify({ rows, ui, errors, external }, null, 1));
+  /* Turn the collected diagnostics into a real gate: any typesetting error,
+     error card, machine-step leak, dirty token, missing formula node, broken
+     brand lock or runtime/network anomaly fails the run with a non-zero exit. */
+  const failed = [];
+  rows.forEach(r => {
+    if (r.kerr) failed.push(r.e + ': katex error');
+    if (r.errShown) failed.push(r.e + ': error card shown');
+    if (r.machineLeak) failed.push(r.e + ': machine steps leaked');
+    if (r.dirty) failed.push(r.e + ': dirty token (NaN/undefined/null)');
+    if (r.linear) failed.push(r.e + ': raw LaTeX / Infinity / undefined in answer');
+    if (!r.nodes) failed.push(r.e + ': no formula nodes rendered');
+  });
+  if (!ui.unchangedBrand) failed.push('brand changed on theme/language toggle');
+  if (ui.after.lang !== 'en' || ui.after.theme !== 'dark') {
+    failed.push('language/theme toggle did not apply before snapshot');
+  }
+  errors.forEach(e => failed.push('runtime: ' + e));
+  external.forEach(u => failed.push('external request: ' + u));
+
+  console.log(JSON.stringify({ rows, ui, errors, external, failed }, null, 1));
   await b.close();
+  if (failed.length) {
+    console.error('\nE2E_FAILED (' + failed.length + ')');
+    failed.forEach(f => console.error('  ! ' + f));
+    process.exit(1);
+  }
+  console.log('\nE2E_OK — ' + rows.length + ' GUI cases passed');
 })();
