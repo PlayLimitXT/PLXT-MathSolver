@@ -10,13 +10,21 @@ the shipped JavaScript kernel.
 npm test              # static repository audit, no browser required (runs in CI)
 npm run test:truth    # 613 oracle cases in Chromium via Playwright
 npm run test:e2e      # GUI end-to-end states
-npm run verify        # run all three
+npm run test:ai       # AI workspace: mock streaming, tools, persistence (no network)
+npm run verify        # run all four
 ```
 
 Browser suites need `npm install` (Playwright) and a Chromium binary. Set `PLXT_CHROME`
 to override the executable path; `PLXT_URL` can point at a local server instead of
-`file://`. Results are written to `tests/.cache/truth-run.json` (gitignored). CI runs the
-static audit; the browser suites are opt-in locally.
+`file://`. Results are written to `tests/.cache/truth-run.json` (gitignored).
+
+The AI suite replaces `fetch` with deterministic SSE responses. It verifies mode switching,
+configuration persistence in localStorage, the three provider request shapes, per-protocol
+stream parsing, the full tool loop (including `show_answer` writing into the answer area),
+rendered-answer rendering (`display` LaTeX and formatted `note` typeset with KaTeX, verbatim
+fallback, and display precedence over the plain expression), session management and the
+disclaimer. It makes no external request and needs no API key.
+CI runs the static audit on every push and the browser suites in a separate job.
 
 ## Truth table / 真值表
 

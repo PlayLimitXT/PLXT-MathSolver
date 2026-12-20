@@ -1331,8 +1331,731 @@
     });
   }
 
+  /* ---------- AI workspace ----------
+     The AI layer is optional and network-free until a request is sent. The
+     editor, answer card and graph panel are shared with the offline solver. */
+  var A = global.PLXT.ai;
+  var aiFetch = null;
+  var ai = {
+    mode: false,
+    cfg: null,
+    session: null,
+    sessions: [],
+    busy: false,
+    lastExpr: null,
+    askResolve: null,
+    models: [],
+    abort: null
+  };
+
+  function aiVisible() {
+    $('aiZone').hidden = !ai.mode;
+    var solverOnly = ['intentsBar', 'intentTitle', 'intentHint', 'noticeCard',
+      'errorCard', 'actions', 'methodRow', 'stepsSection', 'graphSection'];
+    solverOnly.forEach(function (id) {
+      var el = $(id);
+      if (el) el.hidden = ai.mode ? true : el.hidden;
+    });
+    /* The LaTeX panel is owned by setAdvanced(), not renderResult(); restore
+       it explicitly when leaving AI mode so a mode round-trip cannot hide it. */
+    $('advanced').hidden = ai.mode;
+    if (!ai.mode) {
+      $('aiSessionChoice').hidden = true;
+      renderResult();
+    }
+    var mb = $('btnMode');
+    mb.setAttribute('aria-pressed', ai.mode ? 'true' : 'false');
+    mb.textContent = I.t(ai.mode ? 'ai.mode.solver' : 'ai.mode');
+  }
+
+  function setAiMode(on) {
+    ai.mode = !!on;
+    if (ai.mode) {
+      clearResultChrome();
+      aiLoadConfig();
+      aiEnsureSession();
+      aiRenderChat();
+      aiRenderHistory();
+    }
+    aiVisible();
+    /* Keep the keypad reachable across mode switches: a stale keypad-hidden
+       class used to leave the on-screen keyboard impossible to recall. */
+    setKeypad(true);
+  }
+
+  function clearResultChrome() {
+    $('answerCard').hidden = true;
+    $('answerMath').innerHTML = '';
+    $('answerApprox').hidden = true; $('answerApprox').innerHTML = '';
+    $('answerSeries').hidden = true; $('answerSeries').innerHTML = '';
+    $('answerMeta').innerHTML = '';
+    $('errorCard').hidden = true; $('noticeCard').hidden = true;
+    $('intentsBar').hidden = true; $('intentTitle').hidden = true; $('intentHint').hidden = true;
+    $('actions').hidden = true; $('methodRow').hidden = true;
+    $('stepsSection').hidden = true; $('graphSection').hidden = true;
+  }
+
+  function aiSetConfigState() {
+    var el = $('aiConfigState');
+    if (!el) return;
+    el.textContent = (ai.cfg && ai.cfg.apiKey && ai.cfg.model && ai.cfg.baseUrl)
+      ? '' : ('\u26a0 ' + I.t('ai.notConfigured'));
+  }
+
+  /* Rebuild the localised provider labels. Model and effort are free-text
+     combos with positioned option lists, so no value is ever forced. */
+  function aiFillOptions() {
+    var p = $('aiProvider'), tl = $('aiTaskList');
+    var pv = p.value;
+    p.innerHTML = '';
+    A.PROVIDERS.forEach(function (id) {
+      var o = doc.createElement('option');
+      o.value = id; o.textContent = I.t('ai.provider.' + id);
+      p.appendChild(o);
+    });
+    if (!tl.options.length) {
+      A.TASKS.forEach(function (id) {
+        if (!id) return;
+        var o = doc.createElement('option'); o.value = id; tl.appendChild(o);
+      });
+    }
+    if (pv) p.value = pv;
+    aiSetEffortList();
+  }
+
+  /* A positioned dropdown anchored directly below its input. Clicking an
+     option fills the input and closes the list; typing filters the options.
+     Used for both model ids and reasoning-effort values. */
+  function aiBindCombo(inputId, listId, getOptions) {
+    var input = $(inputId), list = $(listId);
+    if (!input || !list) return;
+    function open() {
+      var items = getOptions() || [];
+      var q = input.value.trim().toLowerCase();
+      var shown = items.filter(function (x) { return !q || x.toLowerCase().indexOf(q) >= 0; });
+      list.innerHTML = '';
+      if (!shown.length) { list.hidden = true; input.setAttribute('aria-expanded', 'false'); return; }
+      shown.forEach(function (value) {
+        var o = doc.createElement('div');
+        o.className = 'ai-combo-option';
+        o.setAttribute('role', 'option');
+        o.textContent = value;
+        o.addEventListener('mousedown', function (ev) {
+          ev.preventDefault();
+          input.value = value;
+          list.hidden = true; input.setAttribute('aria-expanded', 'false');
+          if (inputId === 'aiModel' && ai.cfg) ai.cfg.model = value;
+          if (inputId === 'aiEffort' && ai.cfg) ai.cfg.effort = value;
+        });
+        list.appendChild(o);
+      });
+      list.hidden = false; input.setAttribute('aria-expanded', 'true');
+    }
+    input.addEventListener('focus', open);
+    input.addEventListener('input', open);
+    input.addEventListener('blur', function () {
+      global.setTimeout(function () {
+        list.hidden = true; input.setAttribute('aria-expanded', 'false');
+      }, 120);
+    });
+    input.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { list.hidden = true; input.setAttribute('aria-expanded', 'false'); }
+    });
+  }
+
+  function aiSetEffortList() {
+    var list = $('aiEffortList');
+    if (!list) return;
+    list.innerHTML = '';
+    A.EFFORTS.forEach(function (id) {
+      var o = doc.createElement('div');
+      o.className = 'ai-combo-option'; o.setAttribute('role', 'option');
+      o.textContent = id;
+      o.addEventListener('mousedown', function (ev) {
+        ev.preventDefault();
+        $('aiEffort').value = id;
+        list.hidden = true; $('aiEffort').setAttribute('aria-expanded', 'false');
+      });
+      list.appendChild(o);
+    });
+  }
+
+  function aiLoadConfig() {
+    ai.cfg = A.loadConfig();
+    var p = $('aiProvider');
+    aiFillOptions();
+    p.value = ai.cfg.provider;
+    $('aiEffort').value = ai.cfg.effort;
+    $('aiBaseUrl').value = ai.cfg.baseUrl || '';
+    $('aiApiKey').value = ai.cfg.apiKey || '';
+    $('aiModel').value = ai.cfg.model || '';
+    $('aiPrompt').value = ai.cfg.systemPrompt || A.DEFAULT_SYSTEM_PROMPT;
+    $('aiTask').value = ai.cfg.task || '';
+    aiSetModelList();
+    aiSetConfigState();
+  }
+
+  /* Model ids are never hardcoded. They are either typed by the user or
+     fetched from the provider's /models endpoint on request. */
+  function aiSetModelList() {
+    var list = $('aiModelList');
+    if (!list) return;
+    list.innerHTML = '';
+    (ai.models || []).forEach(function (m) {
+      var o = doc.createElement('div');
+      o.className = 'ai-combo-option'; o.setAttribute('role', 'option');
+      o.textContent = m;
+      o.addEventListener('mousedown', function (ev) {
+        ev.preventDefault();
+        $('aiModel').value = m;
+        list.hidden = true; $('aiModel').setAttribute('aria-expanded', 'false');
+        if (ai.cfg) ai.cfg.model = m;
+      });
+      list.appendChild(o);
+    });
+  }
+
+  function aiFetchModels() {
+    var base = $('aiBaseUrl').value.trim(), key = $('aiApiKey').value.trim();
+    if (!base || !key) { toast(I.t('ai.notConfigured')); return; }
+    var btn = $('btnAiFetchModels');
+    var provider = $('aiProvider').value;
+    btn.disabled = true; btn.textContent = I.t('ai.fetching');
+    var cfg = { provider: provider, baseUrl: base, apiKey: key };
+    A.fetchModels(provider, cfg, aiFetch || undefined).then(function (ids) {
+      ai.models = ids;
+      aiSetModelList();
+      $('aiSaveHint').textContent = I.t('ai.modelsOk');
+      global.setTimeout(function () { $('aiSaveHint').textContent = ''; }, 1600);
+    }).catch(function () {
+      $('aiSaveHint').textContent = I.t('ai.modelsFail');
+      global.setTimeout(function () { $('aiSaveHint').textContent = ''; }, 2200);
+    }).then(function () {
+      btn.disabled = false; btn.textContent = I.t('ai.fetchModels');
+    });
+  }
+
+  function aiSaveConfig() {
+    ai.cfg = {
+      provider: $('aiProvider').value,
+      baseUrl: $('aiBaseUrl').value.trim(),
+      apiKey: $('aiApiKey').value.trim(),
+      model: $('aiModel').value.trim(),
+      effort: $('aiEffort').value,
+      systemPrompt: $('aiPrompt').value,
+      task: $('aiTask').value.trim(),
+      temperature: ai.cfg.temperature || 0
+    };
+    A.saveConfig(ai.cfg);
+    aiSetModelList();
+    aiSetConfigState();
+    $('aiSaveHint').textContent = I.t('ai.saved');
+    global.setTimeout(function () { $('aiSaveHint').textContent = ''; }, 1600);
+  }
+
+  function aiResetConfig() {
+    ai.cfg = A.defaultConfig();
+    A.saveConfig(ai.cfg);
+    aiLoadConfig();
+    $('aiSaveHint').textContent = I.t('ai.resetDone');
+    global.setTimeout(function () { $('aiSaveHint').textContent = ''; }, 1600);
+  }
+
+  function aiToggleConfig() {
+    var open = $('btnAiConfig').getAttribute('aria-expanded') !== 'true';
+    $('btnAiConfig').setAttribute('aria-expanded', open ? 'true' : 'false');
+    $('aiConfigPanel').hidden = !open;
+    var caret = $('btnAiConfig').querySelector('.adv-caret');
+    if (caret) caret.textContent = open ? '\u25be' : '\u25b8';
+  }
+
+  function aiEnsureSession() {
+    ai.sessions = A.loadSessions();
+    if (!ai.sessions.length) {
+      ai.session = A.newSession();
+      ai.sessions.push(ai.session);
+      A.saveSessions(ai.sessions);
+      A.setActiveId(ai.session.id);
+    } else {
+      var id = A.activeId();
+      ai.session = ai.sessions.filter(function (s) { return s.id === id; })[0] || ai.sessions[0];
+      A.setActiveId(ai.session.id);
+    }
+  }
+
+  function aiPersist() {
+    if (!ai.session) return;
+    ai.session.updatedAt = Date.now();
+    var idx = -1;
+    ai.sessions.forEach(function (s, i) { if (s.id === ai.session.id) idx = i; });
+    if (idx < 0) ai.sessions.push(ai.session);
+    else ai.sessions[idx] = ai.session;
+    A.saveSessions(ai.sessions);
+  }
+
+  function currentExpr() {
+    return editor ? cleanExpr(editor.spec().expr) : '';
+  }
+
+  function aiNewSession() {
+    ai.session = A.newSession();
+    ai.sessions.push(ai.session);
+    A.setActiveId(ai.session.id);
+    aiPersist();
+    ai.lastExpr = null;
+    $('aiSessionChoice').hidden = true;
+    aiRenderChat(); aiRenderHistory();
+    clearResultChrome();
+    $('aiAnswerSource').hidden = true;
+    $('aiChat').innerHTML = '<div class="ai-empty">' + esc(I.t('ai.empty')) + '</div>';
+  }
+
+  function aiDeleteSession() {
+    if (!ai.session) return;
+    ai.sessions = ai.sessions.filter(function (s) { return s.id !== ai.session.id; });
+    if (!ai.sessions.length) {
+      ai.session = A.newSession();
+      ai.sessions.push(ai.session);
+    } else ai.session = ai.sessions[0];
+    A.saveSessions(ai.sessions);
+    A.setActiveId(ai.session.id);
+    aiRenderChat(); aiRenderHistory();
+    toast(I.t('ai.deleted'));
+  }
+
+  function aiSelectSession(id) {
+    var s = ai.sessions.filter(function (x) { return x.id === id; })[0];
+    if (!s) return;
+    ai.session = s;
+    A.setActiveId(id);
+    ai.lastExpr = null;
+    aiRenderChat(); aiRenderHistory();
+  }
+
+  /* Build one chronological chat turn. An assistant turn owns its thinking
+     and tool calls (collapsed, in time order) plus its rendered answer, so a
+     later turn never overwrites the previous one. */
+  function aiTraceEntryHTML(entry) {
+    var item = doc.createElement('div');
+    item.className = 'ai-trace-item' + (entry.kind === 'reasoning' ? ' ai-trace-reasoning' : '');
+    var k = doc.createElement('div'); k.className = 'ai-trace-k';
+    var v = doc.createElement('div'); v.className = 'ai-trace-v';
+    /* Derive the label from the kind at render time so it follows the current
+       language even when replaying a saved conversation. */
+    var label = entry.label || '';
+    if (entry.kind === 'reasoning') label = I.t('ai.thinking');
+    else if (entry.kind === 'tool_result') label = I.t('ai.tool.result');
+    else if (entry.kind === 'tool_call' && entry.name) label = I.t('ai.tool.' + entry.name);
+    k.textContent = label;
+    v.textContent = String(entry.value || '');
+    item.appendChild(k); item.appendChild(v);
+    return item;
+  }
+
+  function aiBubble(role, text, trace, streaming) {
+    var wrap = doc.createElement('div');
+    wrap.className = 'ai-msg ' + (role === 'user' ? 'you' : 'bot');
+    var who = doc.createElement('div');
+    who.className = 'ai-who';
+    who.textContent = I.t(role === 'user' ? 'ai.you' : 'ai.assistant');
+    var bub = doc.createElement('div');
+    bub.className = 'ai-bubble';
+    if (role === 'user') {
+      bub.textContent = text || '';
+    } else {
+      /* Assistant turn: ordered trace first, then the derivation, then an
+         optional answer reference. All captured inside this one turn. */
+      var entries = trace || [];
+      var det = doc.createElement('details');
+      det.className = 'ai-turn-trace';
+      var sum = doc.createElement('summary');
+      sum.textContent = I.t('ai.trace') + (entries.length ? ' (' + entries.length + ')' : '');
+      det.appendChild(sum);
+      var tbody = doc.createElement('div');
+      tbody.className = 'ai-trace-body';
+      entries.forEach(function (e) { tbody.appendChild(aiTraceEntryHTML(e)); });
+      det.appendChild(tbody);
+      bub.appendChild(det);
+
+      var body = doc.createElement('div');
+      body.className = 'ai-bubble-text ai-rich';
+      if (global.PLXT.richtext) body.innerHTML = global.PLXT.richtext.render(text || '');
+      else body.textContent = text || '';
+      bub.appendChild(body);
+      if (streaming) {
+        var caret = doc.createElement('span');
+        caret.className = 'ai-caret';
+        bub.appendChild(caret);
+      }
+    }
+    wrap.appendChild(who); wrap.appendChild(bub);
+    $('aiChat').appendChild(wrap);
+    return bub;
+  }
+
+  function aiRenderChat() {
+    var host = $('aiChat');
+    host.innerHTML = '';
+    var msgs = (ai.session && ai.session.messages) || [];
+    if (!msgs.length) {
+      host.innerHTML = '<div class="ai-empty">' + esc(I.t('ai.empty')) + '</div>';
+      return;
+    }
+    msgs.forEach(function (m) {
+      aiBubble(m.role, m.content || '', m.trace || []);
+    });
+    host.scrollTop = host.scrollHeight;
+  }
+
+  function aiRenderHistory() {
+    var host = $('aiHistoryList');
+    host.innerHTML = '';
+    if (!ai.sessions.length) { host.hidden = true; return; }
+    host.hidden = false;
+    ai.sessions.slice().reverse().forEach(function (s) {
+      var item = doc.createElement('div');
+      item.className = 'ai-history-item' + (ai.session && s.id === ai.session.id ? ' active' : '');
+      var label = doc.createElement('span');
+      label.textContent = s.title || (I.t('ai.newChat') + ' \u00b7 ' +
+        new Date(s.createdAt).toLocaleDateString());
+      label.addEventListener('click', function () { aiSelectSession(s.id); });
+      var del = doc.createElement('button');
+      del.type = 'button'; del.className = 'ai-h-del';
+      del.setAttribute('aria-label', I.t('ai.delete'));
+      del.textContent = '\u00d7';
+      del.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        ai.sessions = ai.sessions.filter(function (x) { return x.id !== s.id; });
+        if (ai.session && ai.session.id === s.id) {
+          ai.session = ai.sessions[0] || A.newSession();
+          if (!ai.sessions.length) ai.sessions.push(ai.session);
+          A.setActiveId(ai.session.id);
+        }
+        A.saveSessions(ai.sessions);
+        aiRenderChat(); aiRenderHistory();
+      });
+      item.appendChild(label); item.appendChild(del);
+      host.appendChild(item);
+    });
+  }
+
+  /* Show the tool's answer verbatim. The string from show_answer is typeset
+     with KaTeX but never reparsed into the box tree, so its structure and
+     order are exactly what the model submitted. */
+  /* A note is promoted to the answer area only when it actually carries a
+     formatted result (an equation, unicode radical or LaTeX), not when it is
+     a short prose qualifier such as "x > 0". */
+  function aiNoteIsFormatted(note) {
+    var s = String(note == null ? '' : note);
+    return /=|√|≤|≥|∫|∑|\\|\$\$|\\[[^\]]*\\]/.test(s);
+  }
+
+  /* Show the model's answer in the most readable form it supplied. The new
+     `display` argument is a LaTeX expression the answer area typesets; when
+     absent, a formatted `note` is used; otherwise the plain tool string is
+     shown verbatim. Nothing is reparsed into the solver's box tree. */
+  function aiRenderAnswer(answer, note, display) {
+    var plain = String(answer == null ? '' : answer);
+    var noteText = String(note == null ? '' : note);
+    var displayText = String(display == null ? '' : display).trim();
+
+    /* Choose the string and whether it should be typeset. */
+    var shown = plain, typeset = false;
+    if (displayText) { shown = displayText; typeset = true; }
+    else if (noteText && aiNoteIsFormatted(noteText)) { shown = noteText; typeset = true; }
+
+    $('answerCard').hidden = false;
+    $('answerCard').classList.remove('plain-answer');
+    $('answerMath').classList.add('ai-answer');
+    $('answerMath').classList.toggle('ai-answer-rendered', typeset);
+    $('answerMath').style.fontSize = '';
+    if (typeset && global.PLXT.richtext) {
+      /* Only the human-readable fallback needs normalization: upgrade a bare
+         Unicode radical to LaTeX so KaTeX draws a real radical sign. An
+         explicit `display` string is already LaTeX and is left untouched. */
+      var tex = displayText ? shown
+        : shown.replace(/(√)([A-Za-z0-9]+|\([^)]*\))/g, '\\sqrt{$2}');
+      $('answerMath').innerHTML = global.PLXT.richtext.math(tex, true);
+    } else {
+      $('answerMath').textContent = shown;
+    }
+    $('answerApprox').hidden = true; $('answerApprox').innerHTML = '';
+    $('answerSeries').hidden = true; $('answerSeries').innerHTML = '';
+    $('answerMeta').innerHTML = '<span class="meta-ai">' + esc(I.t('ai.generated')) + '</span>';
+    var src = $('aiAnswerSource');
+    src.hidden = false;
+    src.textContent = I.t('ai.tool.show_answer') + (noteText ? '\u2009\u2014\u2009' + noteText : '');
+  }
+
+  /* Append a trace entry to the CURRENT turn in strict chronological order.
+     Consecutive reasoning tokens merge into the last entry; if a tool event
+     intervened, a new reasoning entry is appended after it. */
+  function aiAddTrace(turn, kind, value) {
+    var entry, label;
+    if (kind === 'reasoning') {
+      var last = turn.trace[turn.trace.length - 1];
+      if (last && last.kind === 'reasoning') entry = last;
+      else {
+        entry = { kind: 'reasoning', label: I.t('ai.thinking'), value: '' };
+        turn.trace.push(entry);
+      }
+      entry.value += String(value || '');
+    } else {
+      var val = value;
+      if (kind === 'tool_call') {
+        entry = { kind: kind, name: (value && value.name) || 'show_answer',
+          value: JSON.stringify((value && value.args) || {}) };
+      } else if (kind === 'tool_result') {
+        entry = { kind: kind, value: String((value && value.content) || '') };
+      } else {
+        entry = { kind: kind, label: label, value: String(val || '') };
+      }
+      turn.trace.push(entry);
+    }
+    /* Re-render this turn's trace list in order. */
+    var body = turn.node.querySelector('.ai-trace-body');
+    if (body) {
+      body.innerHTML = '';
+      turn.trace.forEach(function (e) { body.appendChild(aiTraceEntryHTML(e)); });
+      var sum = turn.node.querySelector('.ai-turn-trace summary');
+      if (sum) sum.textContent = I.t('ai.trace') + ' (' + turn.trace.length + ')';
+    }
+  }
+
+  function aiDrawChart(args, into) {
+    var host = doc.createElement('div');
+    host.className = 'ai-chart-host';
+    host.innerHTML =
+      '<div class="graph-frame"><canvas class="ai-plot-canvas"></canvas></div>' +
+      '<div class="ai-chart-legend">' + esc(I.t('ai.chartShown')) + '</div>';
+    (into || (ai.activeTurn && ai.activeTurn.node) || $('aiChat')).appendChild(host);
+    try {
+      var g = { expr: String(args.expression || ''), variable: 'x',
+        roots: [], critical: [], intersections: [] };
+      var p = global.PLXT.plot.create(host.querySelector('canvas'));
+      p.setGraph(g, String(args.secondary || ''));
+      p.draw();
+    } catch (e) {
+      host.innerHTML = '<div class="ai-chart-legend">' + esc(I.t('err.generic')) + '</div>';
+    }
+  }
+
+  function aiAskWithMessages(messages) {
+    if (ai.busy) return;
+    if (!ai.cfg || !ai.cfg.baseUrl || !ai.cfg.apiKey || !ai.cfg.model) {
+      toast(I.t('ai.notConfigured'));
+      return;
+    }
+    ai.busy = true;
+    ai.gen = (ai.gen || 0) + 1;
+    var myGen = ai.gen;
+    ai.abort = (typeof global.AbortController === 'function') ? new global.AbortController() : null;
+    $('btnAiAsk').disabled = true; $('btnAiSend').disabled = true;
+    $('btnAiStop').hidden = false;
+    $('aiProgress').hidden = false; $('aiProgress').textContent = I.t('ai.working');
+    $('aiAnswerSource').hidden = true;
+
+    /* Remove the empty-state placeholder, then append this turn. */
+    var empty = $('aiChat').querySelector('.ai-empty');
+    if (empty) empty.parentNode.removeChild(empty);
+    var turn = { trace: [], answer: null, display: '', note: '' };
+    /* Build the turn with an empty trace first; aiBubble returns the bubble. */
+    var bub = aiBubble('assistant', '', [], true);
+    turn.node = bub.parentNode;
+    var bodyEl = bub.querySelector('.ai-bubble-text');
+    var caretEl = bub.querySelector('.ai-caret');
+    var acc = '';
+    var plain = doc.createTextNode('');
+    bodyEl.innerHTML = '';
+    bodyEl.appendChild(plain);
+    ai.activeTurn = turn;
+
+    function appendText(delta) {
+      /* O(1) per token: append to a text node. Rich rendering happens once at
+         completion, so long answers stream smoothly instead of appearing to
+         dump at once. */
+      acc += delta;
+      plain.appendData(delta);
+      var host = $('aiChat'); host.scrollTop = host.scrollHeight;
+    }
+    function finalizeText() {
+      if (global.PLXT.richtext) bodyEl.innerHTML = global.PLXT.richtext.render(acc);
+      else bodyEl.textContent = acc;
+      if (!acc) bodyEl.textContent = I.t('ai.noAnswer');
+    }
+    function removeCaret() { if (caretEl && caretEl.parentNode) caretEl.parentNode.removeChild(caretEl); }
+
+    var handlers = {
+      onChart: function (c) { aiDrawChart(c, bodyEl); },
+      onAsk: function (question) {
+        return new Promise(function (resolve) {
+          aiBubble('bot', question, [], false);
+          ai.askResolve = resolve;
+          $('aiInput').placeholder = question;
+          $('btnAiSend').disabled = false;
+        });
+      }
+    };
+
+    function finish() {
+      ai.busy = false;
+      ai.abort = null;
+      ai.askResolve = null;
+      ai.activeTurn = null;
+      $('btnAiAsk').disabled = false; $('btnAiSend').disabled = false;
+      $('btnAiStop').hidden = true;
+      $('aiProgress').hidden = true;
+      $('aiInput').placeholder = I.t('ai.sendHint');
+    }
+
+    A.chat({
+      config: ai.cfg,
+      messages: messages,
+      handlers: handlers,
+      fetch: aiFetch || undefined,
+      signal: ai.abort ? ai.abort.signal : undefined,
+      onEvent: function (ev) {
+        if (myGen !== ai.gen) return; /* stale event after stop/new run */
+        if (ev.type === 'text') appendText(ev.text);
+        else if (ev.type === 'reasoning') aiAddTrace(turn, 'reasoning', ev.text);
+        else if (ev.type === 'tool_call') aiAddTrace(turn, 'tool_call', ev);
+        else if (ev.type === 'tool_result') aiAddTrace(turn, 'tool_result', ev);
+        else if (ev.type === 'answer') {
+          turn.answer = ev.answer; turn.note = ev.note || ''; turn.display = ev.display || '';
+          aiRenderAnswer(ev.answer, ev.note, ev.display);
+        } else if (ev.type === 'done') {
+          removeCaret(); finalizeText();
+          if (!ev.hadAnswer) {
+            var note = doc.createElement('div');
+            note.className = 'ai-no-answer'; note.textContent = I.t('ai.noAnswer');
+            bub.appendChild(note);
+          }
+          if (ai.session) {
+            ai.session.messages.push({
+              role: 'assistant', content: acc || '', trace: turn.trace,
+              answer: turn.answer, display: turn.display || '', note: turn.note
+            });
+            if (!ai.session.title) ai.session.title = A.titleFrom(currentExpr(), $('aiTask').value.trim());
+          }
+          aiPersist(); aiRenderHistory();
+          finish();
+        }
+      }
+    }).catch(function (e) {
+      if (myGen !== ai.gen) return; /* already stopped */
+      removeCaret(); finalizeText();
+      var msg = e && e.message === 'aborted' ? I.t('ai.stopped')
+        : (I.t('ai.errPrefix') + ': ' + (e && e.message ? e.message : String(e)));
+      var note = doc.createElement('div');
+      note.className = 'ai-no-answer'; note.textContent = msg;
+      bub.appendChild(note);
+      finish();
+    });
+  }
+
+  function aiStop() {
+    if (ai.abort) {
+      try { ai.abort.abort(); } catch (e) { /* ignore */ }
+    }
+    /* Force-clear immediately. Some providers (or a stalled socket) ignore
+       the abort signal, so the request promise may never settle; the UI must
+       still return to idle. A generation token makes late events no-ops. */
+    ai.gen = (ai.gen || 0) + 1;
+    var turn = ai.activeTurn;
+    if (turn) {
+      var caret = turn.node.querySelector('.ai-caret');
+      if (caret && caret.parentNode) caret.parentNode.removeChild(caret);
+      var note = doc.createElement('div');
+      note.className = 'ai-no-answer'; note.textContent = I.t('ai.stopped');
+      turn.node.appendChild(note);
+    }
+    ai.busy = false; ai.abort = null; ai.askResolve = null; ai.activeTurn = null;
+    $('btnAiAsk').disabled = false; $('btnAiSend').disabled = false;
+    $('btnAiStop').hidden = true; $('aiProgress').hidden = true;
+    $('aiInput').placeholder = I.t('ai.sendHint');
+  }
+
+  function aiAsk(mode) {
+    if (ai.busy) return;
+    var expr = currentExpr();
+    if (!expr) { toast(I.t('display.empty')); return; }
+    var task = $('aiTask').value.trim();
+    /* Send only the complete LaTeX of the editor expression. Fractions,
+       radicals and exponents are preserved exactly as the user typed them. */
+    var latex = latexFromEditor() || expr;
+    var userText = '$$' + latex + '$$' +
+      (task ? '\n[' + I.t('ai.task').replace(/（.*?）/, '') + ': ' + task + ']' : '');
+
+    /* Re-processing a changed expression during an existing session asks
+       whether to append or start fresh, as specified by the UI. */
+    if (mode === 'auto' && ai.session && ai.session.messages.length &&
+        ai.lastExpr !== null && ai.lastExpr !== expr) {
+      $('aiSessionChoice').hidden = false;
+      return;
+    }
+    if (mode === 'new') aiNewSession();
+    ai.lastExpr = expr;
+    var base = (ai.session.messages || []).slice();
+    var messages = base.concat([{ role: 'user', content: userText }]);
+    ai.session.messages.push({ role: 'user', content: userText });
+    aiPersist();
+    aiAskWithMessages(messages);
+  }
+
+  function aiSendFollowup() {
+    var input = $('aiInput');
+    var text = input.value.trim();
+    if (!text) return;
+    /* A pending ask_user answer must be deliverable even though the request
+       is still open (ai.busy is true). Resolve it before any busy guard. */
+    if (ai.askResolve) {
+      var resolve = ai.askResolve;
+      ai.askResolve = null;
+      input.value = ''; input.placeholder = I.t('ai.sendHint');
+      aiBubble('user', text);
+      ai.session.messages.push({ role: 'user', content: text });
+      aiPersist(); aiRenderChat();
+      resolve(text);
+      return;
+    }
+    if (ai.busy) return;
+    input.value = '';
+    aiBubble('user', text);
+    var base = (ai.session.messages || []).slice();
+    var messages = base.concat([{ role: 'user', content: text }]);
+    ai.session.messages.push({ role: 'user', content: text });
+    aiPersist();
+    aiAskWithMessages(messages);
+  }
+
   function bind() {
     $('btnSolve').addEventListener('click', solveNow);
+    /* AI workspace bindings. */
+    $('btnMode').addEventListener('click', function () { setAiMode(!ai.mode); });
+    $('btnAiConfig').addEventListener('click', aiToggleConfig);
+    $('btnAiSave').addEventListener('click', aiSaveConfig);
+    $('btnAiReset').addEventListener('click', aiResetConfig);
+    $('aiProvider').addEventListener('change', function () {
+      ai.cfg.provider = this.value; aiSetModelList();
+    });
+    $('btnAiAsk').addEventListener('click', function () { aiAsk('auto'); });
+    $('btnAiStop').addEventListener('click', aiStop);
+    $('btnAiFetchModels').addEventListener('click', aiFetchModels);
+    aiBindCombo('aiModel', 'aiModelList', function () { return ai.models || []; });
+    aiBindCombo('aiEffort', 'aiEffortList', function () { return A.EFFORTS; });
+    $('btnAiAppend').addEventListener('click', function () { aiAsk('append'); });
+    $('btnAiNewChat').addEventListener('click', function () { aiAsk('new'); });
+    $('btnAiSend').addEventListener('click', aiSendFollowup);
+    $('aiInput').addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); aiSendFollowup(); }
+    });
+    $('btnAiHistory').addEventListener('click', function () {
+      var h = $('aiHistoryList'); h.hidden = !h.hidden;
+      if (!h.hidden) aiRenderHistory();
+    });
+    $('btnAiDelete').addEventListener('click', aiDeleteSession);
     $('btnSteps').addEventListener('click', function () {
       state.showSteps = !state.showSteps; renderResult();
       if (state.showSteps) { setKeypad(false); scrollToSection('stepsSection'); }
@@ -1380,6 +2103,12 @@
     $('langBtn').addEventListener('click', function () {
       I.setLang(I.lang() === 'zh' ? 'en' : 'zh');
       applyI18n(); renderTabs(); renderKeys(); renderResult();
+      if (ai.mode) {
+        var mb = $('btnMode');
+        mb.textContent = I.t(ai.mode ? 'ai.mode.solver' : 'ai.mode');
+        aiFillOptions();
+        aiSetConfigState(); aiRenderChat(); aiRenderHistory();
+      }
     });
     doc.addEventListener('keydown', function (ev) {
       var tag = ev.target && ev.target.tagName;
@@ -1455,7 +2184,10 @@
       /* Manual mode: editing retires the previous result so the answer card
          never shows a stale answer for a formula the user has since changed. */
       lastSolveSig = null;
-      showEmpty();
+      if (ai.mode) {
+        clearResultChrome();
+        $('aiAnswerSource').hidden = true;
+      } else showEmpty();
     });
     editor.load('x^2 - 3*x - 4 = 0');
     solveNow();
@@ -1469,7 +2201,25 @@
       keypad: setKeypad,
       plot: function () { return plot; },
       latex: function () { return global.PLXT.latex; },
-      advanced: setAdvanced
+      advanced: setAdvanced,
+      aiMode: setAiMode,
+      ai: {
+        state: function () { return ai; },
+        config: function () { return ai.cfg; },
+        loadConfig: function () { return A.loadConfig(); },
+        saveConfig: function (c) { A.saveConfig(c); aiLoadConfig(); },
+        newSession: aiNewSession,
+        deleteSession: aiDeleteSession,
+        ask: aiAsk,
+        send: aiSendFollowup,
+        askWithMessages: aiAskWithMessages,
+        renderAnswer: aiRenderAnswer,
+        stop: aiStop,
+        fetchModels: aiFetchModels,
+        lastTurn: function () { return ai.activeTurn; },
+        setFetch: function (fn) { aiFetch = fn; },
+        model: A
+      }
     };
   }
 

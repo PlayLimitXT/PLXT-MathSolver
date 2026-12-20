@@ -27,6 +27,7 @@ const manifest = [
   '.github/ISSUE_TEMPLATE/feature_request.md', '.github/PULL_REQUEST_TEMPLATE.md',
   'docs/ARCHITECTURE.md', 'docs/TESTING.md', 'tests/README.md',
   'tests/static-audit.js', 'tests/run.js', 'tests/judge.py', 'tests/e2e.js',
+  'tests/ai.js', 'js/ai.js',
   'tests/truth-table.json', 'tests/oracle/gen_cases.py',
   'assets/brand.svg', 'LICENSES/katex-MIT.txt', 'LICENSES/mathjs-Apache-2.0.txt',
   'vendor/mathjs/math.min.js', 'vendor/katex/katex.min.js', 'vendor/katex/katex.min.css'
@@ -126,7 +127,7 @@ notes.push('i18n keys: zh=' + zh.size + ' en=' + en.size +
 
 /* 5. DOM ids referenced with $('id') must exist in HTML or be created at runtime. */
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(x => x[1]));
-const dynamicIds = new Set(['plotCanvas', 'graphCoord', 'btnGrid', 'btnRoots',
+const dynamicIds = new Set(['plotCanvas', 'aiPlotCanvas', 'graphCoord', 'btnGrid', 'btnRoots',
   'btnResetView', 'btnZoomIn', 'btnZoomOut', 'overlayInput', 'legendSecondary',
   'latexPreviewKey', 'tmpTextarea']);
 const refs = new Set();

@@ -14,16 +14,49 @@ index.html
   ├── js/editor.js               caret, structured editing, backspace semantics
   ├── js/keypad.js               key groups, long-press alternates, matrix picker
   ├── js/latex.js                LaTeX <-> box tree, validated preview
-  ├── js/i18n.js                 166 zh / 166 en keys, rule and check names
+  ├── js/i18n.js                 214 zh / 214 en keys, rule and check names
   ├── js/solver.js               certified kernel: topics, roots, limits, integrals…
   ├── js/exact.js                BigInt, complex, closed forms, radix, decimal companion
   ├── js/augment.js              extra derivations, machine-step filtering
   ├── js/plot.js                 canvas graphing, zoom, roots, intersections
+  ├── js/ai.js                   optional AI: config, model fetch, streaming, tools, sessions
+  ├── js/richtext.js             safe Markdown + local-KaTeX renderer for AI prose
   └── js/app.js                  state, intents, rendering, events, theme, clipboard
 ```
 
 Load order matters: the kernel exposes `PLXT.solver`, `exact.js` wraps it with pre-solve
 closed forms, `augment.js` wraps `solve()` again to enrich (never change) the answer.
+`ai.js` is independent of the solver and is loaded before `app.js`; it contacts the network
+only when the user sends a request in AI mode.
+
+## AI workspace / AI 工作区
+
+The AI workspace is an optional layer that shares the editor, answer card and graph panel
+with the offline solver. `ai.js` normalises three streaming chat protocols (OpenAI-compatible,
+Anthropic, Gemini) into one event stream and drives a tool loop. Four tools are available to
+the model: `show_answer` writes the final answer into the native answer area, `compute`
+evaluates an expression with the local mathjs engine, `draw_chart` renders a function in the
+built-in graph panel, and `ask_user` returns a clarifying reply supplied by the user.
+Configuration (Base URL, API Key, model, reasoning effort, prompt, task) and chat sessions
+are stored in localStorage and never uploaded by the application. Model ids can be fetched
+from the provider's models endpoint or typed manually; none are hardcoded. Both model and
+effort use positioned option lists anchored to their inputs; effort is free text so any
+provider-specific level is accepted. Only the complete LaTeX of the editor expression is sent
+to the model. The workspace is a single chronological conversation: each assistant turn owns
+its ordered thinking/tool-call list and rendered answer, so a later turn never overwrites an
+earlier one. Thinking tokens accumulate into one logical block. Streaming appends text token
+by token to a text node and renders Markdown/KaTeX once at completion; a plain JSON response
+is parsed as a fallback when a provider ignores `stream:true`. AI prose is rendered by
+`richtext.js` as Markdown with locally bundled KaTeX; both `$...$` / `$$...$$` and LaTeX's own
+`\(...\)` / `\[...\]` delimiters are typeset, and all model text is escaped with no script executed.
+`show_answer` supplies a machine expression plus an optional LaTeX `display` string. The answer
+area typesets `display` with KaTeX, renders a formatted `note` when it is absent, and otherwise
+shows the plain expression verbatim; it is never reparsed into the solver's box tree and is
+labelled "AI generated". The tool loop stops after `show_answer`, detects repeated
+calls, and issues a bounded reminder if a model concludes without submitting an answer. Thinking
+and tool events are interleaved in strict chronological order. The request can be stopped at any
+time; a generation token ignores late events after a stop. A visible disclaimer states that AI
+output may be incorrect.
 
 ## Data flow / 数据流
 

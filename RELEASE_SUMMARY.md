@@ -1,9 +1,35 @@
 # Release Summary / 发布说明
 
+## v2.0.0 — 2026-12-20
+
+Current release of PLXT MathSolver. This release adds an optional AI workspace alongside
+the offline solver. See [CHANGELOG.md](CHANGELOG.md) for the change history and
+[docs/TESTING.md](docs/TESTING.md) for the verification method.
+
+### AI workspace
+
+The AI workspace is inactive until the user switches to it and sends a request. Endpoint,
+API Key, model and reasoning effort are configured by the user and stored only in this
+browser's localStorage. Three streaming protocols are supported: OpenAI-compatible chat
+completions, Anthropic messages and Google Gemini. The AI drives four tools — `show_answer`
+(writes the answer into the native answer area), `compute` (local mathjs evaluation),
+`draw_chart` (built-in graph panel) and `ask_user` (clarifying question). Thinking and tool
+calls are shown in a collapsed panel, reasoning streams into a derivation panel, and
+follow-up questions form a multi-turn conversation with saved sessions. A disclaimer notes
+that AI output may be incorrect.
+
+### Verification at release
+
+| Suite | Command | Result |
+|---|---|---|
+| Static audit | `npm test` | AUDIT_OK |
+| Independent oracle | `npm run test:truth` | 612 strict pass + 1 parametric, 0 wrong, 0 gap |
+| GUI end-to-end | `npm run test:e2e` | 13/13 pass |
+| AI workspace | `npm run test:ai` | 93/93 pass, 0 page errors, 0 external requests |
+
 ## v1.1.1 — 2026-12-17
 
-Current release of PLXT MathSolver. See [CHANGELOG.md](CHANGELOG.md) for the change
-history and [docs/TESTING.md](docs/TESTING.md) for the verification method.
+See [CHANGELOG.md](CHANGELOG.md) for the change history.
 
 ### Deliverable
 

@@ -8,6 +8,7 @@
 | `run.js` | Executes every case inside the real page | Node, Playwright, Chromium |
 | `judge.py` | Compares answers against oracles | Python ≥3.10 |
 | `e2e.js` | 13 GUI states: layout, answer card, steps, theme, brand | Node, Playwright, Chromium |
+| `ai.js` | 93 AI workspace checks: config, protocols, stream parsing, tools, sessions, UI regressions | Node, Playwright, Chromium |
 | `.cache/` | Generated run artefacts (gitignored) | — |
 
 Quick start:

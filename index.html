@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" id="themeColor" content="#eef2f8">
 <meta name="application-name" content="PLXT MathSolver">
-<meta name="plxt-version" content="1.1.1">
+<meta name="plxt-version" content="2.0.0">
 <meta name="description" content="PLXT MathSolver - offline structured math editor and solver with exact, verified step-by-step solutions. 离线结构化数学求解器。">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <title>PLXT MathSolver</title>
@@ -26,6 +26,7 @@
       <span class="brand-name">PLXT MathSolver</span>
     </div>
     <div class="top-spacer"></div>
+    <button type="button" class="mode-btn" id="btnMode" aria-pressed="false" data-i18n="ai.mode">AI</button>
     <button type="button" class="keypad-toggle" id="btnKeypad">⌨ <span id="keypadLabel">收起键盘</span></button>
     <button type="button" class="theme-btn" id="themeBtn" aria-label="切换主题" title="切换主题">☾</button>
     <button type="button" class="lang-btn" id="langBtn">EN</button>
@@ -100,6 +101,89 @@
       <div id="stepsSection" hidden></div>
       <div id="graphSection" hidden></div>
 
+      <!-- AI workspace: hidden until the AI mode is selected. Configuration
+           lives in localStorage; no request is sent until the user asks. -->
+      <div class="ai-zone" id="aiZone" hidden>
+        <div class="ai-config" id="aiConfig">
+          <button type="button" class="ai-config-toggle" id="btnAiConfig"
+                  aria-expanded="false" aria-controls="aiConfigPanel">
+            <span class="adv-caret">▸</span><span data-i18n="ai.config.title">AI 配置</span>
+            <span class="ai-config-state" id="aiConfigState"></span>
+          </button>
+          <div class="ai-config-panel" id="aiConfigPanel" hidden>
+            <div class="ai-field"><label for="aiProvider" data-i18n="ai.provider">接口类型</label>
+              <select id="aiProvider" class="ai-select"></select></div>
+            <div class="ai-field"><label for="aiBaseUrl" data-i18n="ai.baseUrl">Base URL</label>
+              <input id="aiBaseUrl" class="ai-input" type="text" spellcheck="false" autocomplete="off"></div>
+            <div class="ai-field"><label for="aiApiKey" data-i18n="ai.apiKey">API Key</label>
+              <input id="aiApiKey" class="ai-input" type="password" spellcheck="false" autocomplete="off"></div>
+            <div class="ai-field"><label for="aiModel" data-i18n="ai.model">模型</label>
+              <div class="ai-model-row">
+                <div class="ai-combo">
+                  <input id="aiModel" class="ai-input" type="text" role="combobox"
+                         aria-expanded="false" aria-autocomplete="list"
+                         spellcheck="false" autocomplete="off">
+                  <div class="ai-combo-list" id="aiModelList" role="listbox" hidden></div>
+                </div>
+                <button type="button" class="action" id="btnAiFetchModels" data-i18n="ai.fetchModels">获取模型列表</button>
+              </div>
+              <span class="ai-model-hint" data-i18n="ai.modelHint"></span></div>
+            <div class="ai-field"><label for="aiEffort" data-i18n="ai.effort">思考等级</label>
+              <div class="ai-combo">
+                <input id="aiEffort" class="ai-input" type="text" role="combobox"
+                       aria-expanded="false" aria-autocomplete="list"
+                       spellcheck="false" autocomplete="off">
+                <div class="ai-combo-list" id="aiEffortList" role="listbox" hidden></div>
+              </div>
+              <span class="ai-model-hint" data-i18n="ai.effortHint"></span></div>
+            <div class="ai-field ai-field-wide"><label for="aiPrompt" data-i18n="ai.prompt">默认提示词</label>
+              <textarea id="aiPrompt" class="ai-textarea" rows="5" spellcheck="false"></textarea></div>
+            <div class="ai-config-actions">
+              <button type="button" class="action" id="btnAiSave" data-i18n="ai.save">保存配置</button>
+              <button type="button" class="action" id="btnAiReset" data-i18n="ai.reset">恢复默认</button>
+              <span class="ai-save-hint" id="aiSaveHint"></span>
+            </div>
+            <div class="ai-config-hint" data-i18n="ai.configHint"></div>
+          </div>
+        </div>
+
+        <div class="ai-submit-row">
+          <div class="ai-field ai-task-field"><label for="aiTask" data-i18n="ai.task">计算类型</label>
+            <input id="aiTask" class="ai-input" type="text" list="aiTaskList" spellcheck="false" autocomplete="off">
+            <datalist id="aiTaskList"></datalist></div>
+          <button type="button" class="solve-bar ai-ask" id="btnAiAsk" data-i18n="ai.ask">交由 AI 处理</button>
+          <button type="button" class="action ai-stop" id="btnAiStop" data-i18n="ai.stop" hidden>停止生成</button>
+        </div>
+
+        <div class="ai-session-choice" id="aiSessionChoice" hidden>
+          <span data-i18n="ai.sessionChanged">表达式已修改，选择如何处理本次会话</span>
+          <button type="button" class="chip" id="btnAiAppend" data-i18n="ai.append">追加到当前会话</button>
+          <button type="button" class="chip" id="btnAiNewChat" data-i18n="ai.newChat">开启新对话</button>
+        </div>
+
+        <div class="ai-answer-source" id="aiAnswerSource" hidden></div>
+        <div class="ai-progress" id="aiProgress" hidden></div>
+
+        <!-- Single chronological conversation. Each assistant turn owns its
+             ordered thinking/tool calls and its rendered answer, so a new
+             turn never overwrites the previous one. -->
+        <div class="ai-chat" id="aiChat" aria-live="polite"></div>
+
+        <div class="ai-compose">
+          <textarea id="aiInput" class="ai-compose-input" rows="2" spellcheck="false"
+                    autocomplete="off" aria-label="AI"></textarea>
+          <button type="button" class="action ai-send" id="btnAiSend" data-i18n="ai.send">发送</button>
+        </div>
+
+        <div class="ai-history">
+          <button type="button" class="chip" id="btnAiHistory" data-i18n="ai.history">对话记录</button>
+          <button type="button" class="chip" id="btnAiDelete" data-i18n="ai.delete">删除当前</button>
+        </div>
+        <div class="ai-history-list" id="aiHistoryList" hidden></div>
+
+        <div class="ai-disclaimer" data-i18n="ai.disclaimer">AI 可能存在错误，请仔细核对</div>
+      </div>
+
     </div>
   </section>
 
@@ -136,6 +220,8 @@
 <script src="js/augment.js"></script>
 <script src="js/plot.js"></script>
 <script src="js/latex.js"></script>
+<script src="js/richtext.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

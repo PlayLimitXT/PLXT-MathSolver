@@ -454,10 +454,16 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 }
 
 @media (max-width: 599px) {
-  .topbar { padding: 0 10px; gap: 8px; }
-  .brand-lock { gap: 6px; }
-  .brand-logo { width: 78px; height: 20px; }
-  .brand-name { font-size: 10.5px; }
+  .topbar { padding: 0 8px; gap: 6px; }
+  .brand-lock { gap: 6px; flex: 0 1 auto; min-width: 0; }
+  .brand-logo { width: 46px; height: 14px; }
+  .brand-name {
+    display: block; font-size: 9px; letter-spacing: 0;
+    white-space: nowrap;
+  }
+  .mode-btn, .keypad-toggle, .lang-btn { padding: 5px 6px; font-size: 11px; }
+  .theme-btn { width: 30px; height: 30px; }
+  .keypad-toggle #keypadLabel { display: none; }
   .display-inner { padding: 14px 16px; }
   .display-math { font-size: 25px; }
   .result-inner { padding: 14px 12px 24px; }
@@ -1060,4 +1066,332 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   font-size: 12.5px; line-height: 1.55;
   color: var(--muted, #8b95a5);
   word-break: break-word;
+}
+
+/* ------------------------------------------------------------------ *
+ * AI workspace. Uses the same design tokens as the solver; no new
+ * palette is introduced. Hidden until the AI mode is selected.
+ * ------------------------------------------------------------------ */
+.mode-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  border-radius: 6px;
+  font-size: 12px; font-weight: 700;
+  padding: 5px 12px;
+  color: var(--ink-2);
+  letter-spacing: .02em;
+}
+.mode-btn:hover { border-color: var(--accent); color: var(--accent); }
+.mode-btn[aria-pressed="true"] {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+
+.ai-zone { margin-top: 16px; display: grid; gap: 14px; }
+
+.ai-config, .ai-submit-row, .ai-session-choice, .ai-trace,
+.ai-derivation, .ai-chat, .ai-compose, .ai-history, .ai-history-list {
+  background: var(--card);
+  border: 1px solid rgba(210, 215, 223, .82);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+:root[data-theme="dark"] .ai-config, :root[data-theme="dark"] .ai-submit-row,
+:root[data-theme="dark"] .ai-session-choice, :root[data-theme="dark"] .ai-trace,
+:root[data-theme="dark"] .ai-derivation, :root[data-theme="dark"] .ai-chat,
+:root[data-theme="dark"] .ai-compose, :root[data-theme="dark"] .ai-history,
+:root[data-theme="dark"] .ai-history-list { border-color: var(--line); }
+
+.ai-config-toggle {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; border: 0; background: transparent;
+  font-size: 13px; font-weight: 650; color: var(--ink-2);
+  padding: 0; text-align: left;
+}
+.ai-config-toggle:hover { color: var(--accent); }
+.ai-config-toggle .adv-caret { font-size: 12px; color: var(--ink-3); transition: transform .16s ease; }
+.ai-config-toggle[aria-expanded="true"] .adv-caret { transform: rotate(90deg); }
+.ai-config-state { margin-left: auto; font-size: 11px; color: var(--ink-3); font-weight: 500; }
+.ai-config-panel { margin-top: 14px; display: grid; gap: 11px; }
+
+.ai-field { display: grid; gap: 5px; }
+.ai-field-wide { grid-column: 1 / -1; }
+.ai-field label {
+  font-size: 11.5px; font-weight: 600; color: var(--ink-3);
+}
+.ai-input, .ai-select, .ai-textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-family: var(--ui);
+  line-height: 1.5;
+  resize: vertical;
+}
+.ai-input::placeholder, .ai-textarea::placeholder { color: var(--ink-4); }
+.ai-textarea { font-family: var(--ui); }
+
+.ai-config-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-save-hint { font-size: 11.5px; color: var(--ok); font-weight: 600; }
+.ai-config-hint { font-size: 11.5px; line-height: 1.6; color: var(--ink-3); }
+
+.ai-submit-row { display: flex; align-items: flex-end; gap: 12px; }
+.ai-task-field { flex: 1; min-width: 0; }
+.ai-task-field label { white-space: nowrap; }
+.ai-ask { flex: none; width: auto; min-width: 132px; min-height: 38px; }
+
+.ai-session-choice {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 12px; color: var(--ink-2);
+}
+.ai-session-choice span { margin-right: auto; }
+
+.ai-answer-source {
+  font-size: 11.5px; color: var(--ink-3);
+  border-left: 2px solid var(--accent); padding-left: 10px; line-height: 1.6;
+}
+.ai-progress {
+  font-size: 12px; color: var(--accent); font-weight: 600;
+  display: flex; align-items: center; gap: 8px;
+}
+.ai-progress::before {
+  content: ""; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid var(--accent); border-top-color: transparent;
+  animation: ai-spin .8s linear infinite;
+}
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+
+.ai-trace summary {
+  cursor: pointer; font-size: 12.5px; font-weight: 650; color: var(--ink-2);
+  list-style: none; display: flex; align-items: center; gap: 8px;
+}
+.ai-trace summary::-webkit-details-marker { display: none; }
+.ai-trace summary::before { content: "\25B8"; font-size: 11px; color: var(--ink-3); transition: transform .16s ease; }
+.ai-trace[open] summary::before { transform: rotate(90deg); }
+.ai-trace-body { margin-top: 12px; display: grid; gap: 10px; }
+.ai-trace-item { border-left: 2px solid var(--line-strong); padding-left: 10px; }
+.ai-trace-item .ai-trace-k {
+  font-size: 11px; font-weight: 700; color: var(--accent); letter-spacing: .02em;
+}
+.ai-trace-item .ai-trace-v {
+  margin-top: 3px; font-size: 12px; line-height: 1.6; color: var(--ink-2);
+  white-space: pre-wrap; word-break: break-word;
+}
+
+.ai-derivation-body {
+  margin-top: 10px; font-size: 13px; line-height: 1.75; color: var(--ink-2);
+  white-space: pre-wrap; word-break: break-word;
+}
+.ai-derivation-body .ai-caret {
+  display: inline-block; width: 7px; height: 14px; vertical-align: -2px;
+  background: var(--accent); animation: ai-blink 1s steps(2) infinite;
+}
+@keyframes ai-blink { 50% { opacity: 0; } }
+
+.ai-chat { display: grid; gap: 12px; }
+.ai-empty { font-size: 12.5px; color: var(--ink-3); line-height: 1.6; }
+.ai-msg { display: flex; flex-direction: column; gap: 4px; max-width: 92%; }
+.ai-msg.you { align-self: flex-end; align-items: flex-end; }
+.ai-msg.bot { align-self: flex-start; align-items: flex-start; }
+.ai-msg .ai-who { font-size: 10.5px; color: var(--ink-4); font-weight: 600; }
+.ai-bubble {
+  border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-word;
+}
+.ai-msg.you .ai-bubble { background: var(--accent-soft); color: var(--ink); }
+.ai-msg.bot .ai-bubble { background: var(--surface); color: var(--ink-2); }
+.ai-msg.bot .ai-bubble .ai-caret {
+  display: inline-block; width: 7px; height: 13px; vertical-align: -2px;
+  background: var(--accent); animation: ai-blink 1s steps(2) infinite;
+}
+
+.ai-compose { display: flex; align-items: flex-end; gap: 10px; }
+.ai-compose-input {
+  flex: 1; border: 1px solid var(--line-strong); background: var(--paper);
+  color: var(--ink); border-radius: 8px; padding: 9px 11px;
+  font-size: 12.5px; font-family: var(--ui); line-height: 1.5; resize: vertical;
+}
+.ai-compose-input::placeholder { color: var(--ink-4); }
+.ai-send { flex: none; }
+.ai-send:disabled { opacity: .5; cursor: not-allowed; }
+
+.ai-history, .ai-history-list { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ai-history-list { max-height: 132px; overflow-y: auto; }
+.ai-history-item {
+  display: flex; align-items: center; gap: 6px;
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px;
+  font-size: 11.5px; color: var(--ink-2); background: var(--paper);
+}
+.ai-history-item.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.ai-history-item .ai-h-sep { color: var(--ink-4); }
+.ai-history-item .ai-h-del { border: 0; background: transparent; color: var(--ink-4); padding: 0 2px; font-size: 12px; }
+.ai-history-item .ai-h-del:hover { color: var(--danger); }
+
+.ai-disclaimer {
+  text-align: center; font-size: 11px; color: var(--ink-4); line-height: 1.6;
+  padding: 2px 0 6px;
+}
+
+.ai-chart-host { margin-top: 14px; }
+.ai-chart-host .graph-frame { border-radius: 9px; overflow: hidden; }
+.ai-chart-host .ai-chart-legend {
+  margin-top: 8px; font-size: 11.5px; color: var(--ink-3); line-height: 1.6;
+}
+
+/* ------------------------------------------------------------------ *
+ * AI rich text: Markdown + KaTeX output. Inherits the app palette;
+ * no decoration beyond what a document needs.
+ * ------------------------------------------------------------------ */
+.ai-rich { color: var(--ink-2); }
+.ai-rich .rt-line { line-height: 1.75; }
+.ai-rich .rt-gap { height: 10px; }
+.ai-rich .rt-h { font-weight: 700; color: var(--ink); line-height: 1.5; margin: 4px 0 2px; }
+.ai-rich .rt-h1 { font-size: 18px; }
+.ai-rich .rt-h2 { font-size: 16px; }
+.ai-rich .rt-h3 { font-size: 14.5px; }
+.ai-rich .rt-h4 { font-size: 13.5px; }
+.ai-rich .rt-list { margin: 4px 0; padding-left: 22px; }
+.ai-rich .rt-list li { line-height: 1.7; margin: 2px 0; }
+.ai-rich .rt-quote {
+  border-left: 3px solid var(--line-strong); padding-left: 12px;
+  color: var(--ink-3); line-height: 1.7; margin: 4px 0;
+}
+.ai-rich .rt-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .92em; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px;
+}
+.ai-rich .rt-pre {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 12px; overflow-x: auto;
+  font-size: 12px; line-height: 1.6; margin: 6px 0;
+}
+.ai-rich .rt-pre code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.ai-rich .rt-math-error { color: var(--danger); }
+.ai-rich .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
+.ai-rich strong, .ai-rich b { font-weight: 700; color: var(--ink); }
+.ai-rich em { font-style: italic; }
+
+/* AI chart canvas: needs an explicit size and themed background. Without a
+   height rule the canvas has zero layout height but a backing store, which
+   renders as an empty white strip in dark mode. */
+.ai-plot-canvas {
+  display: block; width: 100%; height: 260px;
+  background: var(--plot-bg); touch-action: none;
+}
+@media (max-width: 599px) { .ai-plot-canvas { height: 220px; } }
+
+.ai-model-row { display: flex; gap: 8px; align-items: stretch; }
+.ai-model-row .ai-input { flex: 1; min-width: 0; }
+.ai-model-row .action { flex: none; white-space: nowrap; }
+.ai-model-hint { font-size: 11px; color: var(--ink-4); line-height: 1.5; }
+.ai-stop { flex: none; width: auto; min-width: 96px; }
+.ai-stop:hover { border-color: var(--danger); color: var(--danger); }
+
+.ai-no-answer {
+  margin-top: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.6;
+  color: var(--ink-3); background: var(--surface);
+  border-left: 2px solid var(--line-strong); border-radius: 0 6px 6px 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * AI combos: a positioned option list anchored under its input. Kept
+ * inside the field so it cannot drift away from the control it belongs to.
+ * ------------------------------------------------------------------ */
+.ai-combo { position: relative; flex: 1; min-width: 0; }
+.ai-combo-list {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+  z-index: 30; max-height: 240px; overflow-y: auto;
+  background: var(--paper); border: 1px solid var(--line-strong);
+  border-radius: 8px; box-shadow: var(--shadow); padding: 4px;
+}
+.ai-combo-option {
+  padding: 7px 9px; border-radius: 5px; font-size: 12.5px;
+  color: var(--ink-2); cursor: pointer; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.ai-combo-option:hover, .ai-combo-option:focus { background: var(--accent-soft); color: var(--accent); }
+
+/* Per-turn thinking/tool list nested inside an assistant message. */
+.ai-bubble .ai-turn-trace {
+  border: 1px solid var(--line); border-radius: 8px;
+  margin-bottom: 10px; background: var(--surface);
+}
+.ai-bubble .ai-turn-trace > summary {
+  cursor: pointer; list-style: none; padding: 8px 11px;
+  font-size: 11.5px; font-weight: 650; color: var(--ink-3);
+  display: flex; align-items: center; gap: 7px;
+}
+.ai-bubble .ai-turn-trace > summary::-webkit-details-marker { display: none; }
+.ai-bubble .ai-turn-trace > summary::before {
+  content: "\25B8"; font-size: 10px; color: var(--ink-4); transition: transform .16s ease;
+}
+.ai-bubble .ai-turn-trace[open] > summary::before { transform: rotate(90deg); }
+.ai-bubble .ai-turn-trace .ai-trace-body {
+  padding: 0 11px 9px; display: grid; gap: 9px;
+}
+.ai-bubble .ai-trace-item { border-left: 2px solid var(--line-strong); padding-left: 10px; }
+.ai-bubble .ai-trace-item .ai-trace-k {
+  font-size: 10.5px; font-weight: 700; color: var(--accent); letter-spacing: .02em;
+}
+.ai-bubble .ai-trace-item .ai-trace-v {
+  margin-top: 3px; font-size: 12px; line-height: 1.6; color: var(--ink-2);
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+}
+.ai-bubble .ai-bubble-text { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+
+/* Overflow guards for long AI output: keep every chat child inside the
+   result column; let wide formulas and code scroll instead of stretching. */
+.ai-chat { min-width: 0; max-width: 100%; overflow-x: hidden; }
+.ai-msg { max-width: 100%; min-width: 0; }
+.ai-bubble { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.ai-rich pre, .ai-rich .rt-pre { max-width: 100%; overflow-x: auto; }
+.ai-rich .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.ai-chart-host { max-width: 100%; min-width: 0; }
+.ai-chart-host canvas { max-width: 100%; }
+.ai-result, #resultInner { min-width: 0; }
+
+/* AI answer: verbatim tool output, shown as text without reformatting. */
+#answerMath.ai-answer {
+  font-family: var(--math); color: var(--ink); letter-spacing: 0;
+  font-size: 26px; line-height: 1.45;
+  overflow-wrap: anywhere; word-break: break-word; max-width: 100%;
+}
+/* AI answer rendered from the model's LaTeX display/note form. KaTeX owns
+   the font here; keep display math left-aligned, scrollable and bounded. */
+#answerMath.ai-answer-rendered {
+  font-family: inherit; letter-spacing: normal; line-height: 1.5;
+  font-size: 22px; overflow-wrap: normal; word-break: normal;
+}
+#answerMath.ai-answer-rendered .katex-display {
+  margin: 0; text-align: left; max-width: 100%;
+  overflow-x: auto; overflow-y: hidden;
+}
+.answer-meta .meta-ai { color: var(--accent); font-weight: 600; }
+
+/* Full-chain horizontal containment: every flex/grid ancestor of streamed AI
+   output must be allowed to shrink, otherwise a wide KaTeX node or unbroken
+   token pushes the whole column past the viewport on narrow screens. */
+.app > section, .display, .display-inner, .display-math,
+.result, .result-inner, .ai-zone, .ai-config, .ai-config-panel,
+.ai-submit-row, .ai-chat, .ai-msg, .ai-bubble,
+.ai-bubble-text, .ai-turn-trace, .ai-answer-source {
+  min-width: 0;
+  max-width: 100%;
+}
+.display { overflow-x: auto; }
+.result { overflow-x: hidden; }
+.ai-zone { overflow-x: hidden; }
+.ai-bubble-text, .ai-trace-v {
+  overflow-wrap: anywhere; word-break: break-word;
+}
+.ai-bubble-text .katex-display, .ai-bubble-text .katex {
+  max-width: 100%;
+}
+.ai-bubble-text .katex-display {
+  overflow-x: auto; overflow-y: hidden; display: block;
 }

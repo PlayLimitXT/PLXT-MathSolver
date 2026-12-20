@@ -3,6 +3,69 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-20
+
+### Added
+
+- Optional AI workspace, activated from the top bar. The offline solver remains the default
+  and no network request occurs until the user sends a request in AI mode.
+- User-supplied configuration for Base URL, API Key, model and reasoning effort, persisted in
+  browser localStorage. The configuration panel is collapsed by default.
+- Three streaming transport adapters: OpenAI-compatible chat completions, Anthropic messages
+  and Google Gemini. A single normalised event stream drives the UI for all three.
+- Four model tools: `show_answer` writes the final answer into the native answer area;
+  `compute` evaluates an expression with the local mathjs engine; `draw_chart` renders one or
+  two functions in the built-in graph panel; `ask_user` presents a clarifying question and
+  returns the reply to the model.
+- Streaming derivation panel, a collapsed thinking-and-tool-call panel, and a multi-turn chat
+  with follow-up input. Re-processing a changed expression offers append-to-session or new-session.
+- Conversation history with save, switch and delete operations in localStorage.
+- A visible disclaimer that AI output may be incorrect.
+- Bilingual interface strings for every AI control and state, following the existing i18n layout.
+- `npm run test:ai`: 93 deterministic checks covering mode switching, configuration persistence,
+  all three request shapes, per-protocol stream parsing, the tool loop, answer rendering, session
+  management, localised option labels, top-bar width, rich-text rendering, incremental streaming,
+  non-streaming fallback, per-turn layout, combos, LaTeX delimiters, verbatim and rendered
+  answers, and the disclaimer, with mocked responses and no external requests.
+
+### Conversation layout and streaming
+
+- The AI workspace is now a single chronological conversation. Each assistant turn owns its
+  thinking and tool calls (collapsed, in time order) together with its rendered answer, so a
+  later turn no longer overwrites the previous one in a fixed panel.
+- Streaming appends text token by token to a text node and renders Markdown/KaTeX only once at
+  completion, so long answers appear incrementally instead of dumping at once. Providers that
+  ignore `stream:true` fall back to parsing a plain JSON response.
+- The default prompt now requires `show_answer` as the final action and forbids concluding in
+  prose alone; the tool loop stops after the answer is submitted and detects repeated calls,
+  preventing runaway or looping tool sequences.
+- The model and reasoning-effort controls use positioned option lists anchored to their inputs;
+  clicking an option fills the value reliably. Effort is free text, accepting model-specific
+  levels beyond the suggested set.
+- The brand wordmark and the full "PLXT MathSolver" label are shown at every width, including
+  narrow screens, without truncation or overflow; long AI output is bounded to the result column.
+- The rich-text renderer handles LaTeX's own `\[...\]` display and `\(...\)` inline delimiters in
+  addition to `$$...$$` and `$...$`, so model output using either convention typesets fully.
+- The answer area shows the `show_answer` tool string verbatim as text, without reparsing it into
+  the solver's box tree or mis-typesetting mathjs syntax; it is labelled "AI generated" instead of
+  "verified".
+- The answer area now presents the model's human-readable result instead of the raw machine
+  expression. `show_answer` accepts a `display` LaTeX string that is typeset with KaTeX; when it
+  is omitted, a formatted `note` (an equation or Unicode radical) is rendered instead, and a
+  plain expression still falls back to verbatim text. Structured answers such as
+  `(x,y,z) = (6√3/5, 12/5, 4√3/5)` therefore appear with labels and real radicals rather than
+  `[6*sqrt(3)/5, 12/5, 4*sqrt(3)/5]`. Nothing is reparsed into the solver's box tree and the
+  output stays escaped with `trust: false`.
+- When a model finishes in prose without calling `show_answer`, the tool loop issues a bounded
+  reminder to submit the answer, so a final result is not silently dropped.
+- Thinking and tool events are interleaved in strict chronological order; reasoning that follows
+  a tool call is no longer moved ahead of it.
+- Documentation screenshots were re-recorded so every input matches its displayed answer; the AI
+  workspace shots now use the chained radical-coefficient system that actually produces the shown
+  solution. The mobile dark screenshot is a genuine dark-theme solver view again, the limit shot
+  shows the explicit `lim_{x→0}` notation, and new screenshots demonstrate limits, infinite series,
+  inverse matrices, chained radical systems and exact big-integer factorials in both READMEs.
+
 ## [1.1.1] - 2026-12-17
 
 Maintenance release. The following optimisations and corrections are consolidated here;
@@ -107,5 +170,6 @@ Twelve defects found by the initial self-test, repaired and re-verified:
 - 0 unverified steps, 0 evidence-less steps, 0 dirty answers, 0 page errors, 0 external requests.
 - Mean 8.6 ms per case, worst 110 ms.
 
+[2.0.0]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v2.0.0
 [1.1.1]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v1.1.1
 [1.0.0]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v1.0.0

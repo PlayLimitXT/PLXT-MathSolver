@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 1.1.1 | ✅ |
-| < 1.1.1 | ❌ (older releases are unsupported) |
+| 2.0.0 | ✅ |
+| < 2.0.0 | ❌ (older releases are unsupported) |
 
 ## Reporting a vulnerability
 
@@ -17,19 +17,31 @@ within 7 days.
 
 ## Threat model
 
-PLXT MathSolver is an **offline, client-side** application:
+PLXT MathSolver is a **client-side** application with an offline solver core and an optional,
+user-activated AI workspace:
 
-- It loads only local files (`vendor/`, `css/`, `js/`, `assets/`, fonts). Verified runtime
-  external requests: **0**. There is no account, no server, no sync and no telemetry.
+- The solver loads only local files (`vendor/`, `css/`, `js/`, `assets/`, fonts) and makes
+  no external request. Verified solver runtime external requests: **0**. There is no account,
+  no server-side storage, no sync and no telemetry.
+- The optional AI workspace contacts a user-supplied endpoint **only after** the user
+  switches to AI mode and sends a request. The Base URL, API Key, model, reasoning effort,
+  prompt and chat sessions are stored only in this browser's localStorage (`plxt-ai-*`).
+  No endpoint or credential is baked into the shipped source. The application never uploads
+  configuration to any third party; the request goes directly from the browser to the
+  endpoint the user configured.
 - User input never reaches `eval`, `Function`, `document.write` or inline event handlers.
-  Dynamic DOM is built with `textContent` or escaped through `esc()`; the structured
-  formula renderer also escapes model values.
+  AI prose is escaped by `richtext.js` before Markdown/KaTeX rendering with `trust: false`;
+  user chat messages use `textContent`. The answer submitted through `show_answer` is rendered
+  by the same escaping formula renderer (`richtext.js`) used by the solver; its optional LaTeX
+  `display` string is typeset with KaTeX under the same `trust: false` policy, with no script
+  execution.
 - LaTeX input is length-limited, rejects script/URL/event-attribute fragments, and is
   rendered by KaTeX with `trust: false`, expansion/size limits and an output guard.
 - The bundled `assets/brand.svg` contains no scripts, external references or event
   attributes. The only URI is the W3C namespace `http://www.w3.org/2000/svg`.
-- `localStorage` stores a single theme preference (`plxt-theme`) with try/catch guards for
-  private mode. No mathematical results or user expressions are persisted.
+- `localStorage` uses try/catch guards for private mode: a single theme preference
+  (`plxt-theme`) and, when the AI workspace is used, local configuration and chat sessions
+  (`plxt-ai-*`). Solver expressions and results are not persisted by the offline core.
 - Clipboard access uses `navigator.clipboard` with a `document.execCommand` fallback and
   never reads clipboard content without an explicit paste action.
 

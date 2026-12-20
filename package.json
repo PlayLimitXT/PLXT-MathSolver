@@ -1,6 +1,6 @@
 {
   "name": "plxt-mathsolver",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "description": "Offline structured math editor and solver with exact, verified step-by-step solutions. 离线结构化数学求解器。",
   "private": true,
   "license": "MIT",
@@ -32,7 +32,8 @@
     "audit": "node tests/static-audit.js",
     "test:truth": "node tests/run.js && python3 tests/judge.py",
     "test:e2e": "node tests/e2e.js",
-    "verify": "npm test && npm run test:truth && npm run test:e2e"
+    "test:ai": "node tests/ai.js",
+    "verify": "npm test && npm run test:truth && npm run test:e2e && npm run test:ai"
   },
   "devDependencies": {
     "playwright": "^1.49.0"

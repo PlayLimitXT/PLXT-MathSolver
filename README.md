@@ -5,10 +5,11 @@
 <h1 align="center">PLXT MathSolver</h1>
 
 <p align="center"><strong>离线、结构化输入、精确解与可验证推导步骤的数学求解器</strong><br>
-打开 <code>index.html</code> 即可使用，无需安装、无需构建、无需联网。</p>
+打开 <code>index.html</code> 即可使用，无需安装、无需构建；离线求解内核无需联网，
+可选的 AI 功能在用户主动请求时才发起网络访问。</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v1.1.1"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v2.0.0"></a>
   <a href="docs/TESTING.md"><img src="docs/badges/tests.svg" alt="613 tests passing"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT license"></a>
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/offline.svg" alt="offline"></a>
@@ -27,10 +28,11 @@
 
 ## 特性
 
-- **完全离线**：运行时文件与字体全部本地打包，运行时零外部请求、零运行时依赖。
+- **离线求解内核**：运行时文件与字体全部本地打包，求解不产生外部请求、零运行时依赖。
 - **结构化输入**：公式是可点击的方框树（分式、根号、幂、矩阵、方程组），不依赖拍照识别或文本猜测。
 - **精确优先**：大整数以 BigInt 保留全部位数，根式、π/e、复数主值与多项式复根保持闭式。
 - **可验证步骤**：每条推导步骤附带机器可核查的证据；数值解与完整求根过程均有明确标注。
+- **可选 AI 功能**：用户自行配置 Base URL、API Key、模型与思考等级；支持 OpenAI 兼容、Anthropic、Gemini 三种流式协议；配置仅存于本机。AI 通过工具提交答案、绘图、本地计算与追问，答案复用原有展示区并以 KaTeX 排版为可读形式（如 `(x,y,z) = (6√3/5, 12/5, 4√3/5)`），思考与工具调用默认折叠，推导流式呈现，支持多轮对话与会话管理。
 - **中英双语与明暗主题**：界面文案完整互译，主题仅改变界面配色，品牌标识固定不变。
 
 ## 功能一览
@@ -66,6 +68,34 @@
 
 <p align="center"><img src="docs/screenshots/brand-lock.png" alt="固定品牌：明暗主题下同一字标" width="100%"></p>
 
+## 计算能力展示
+
+以下是求解内核在复杂 / 高等表达式上的真实结果（输入与答案一一对应，均来自独立真值题）。
+
+| 极限 | 无穷级数 |
+|---|---|
+| <img src="docs/screenshots/advanced-limit.png" alt="极限 lim_{x→0} sin(x)/x → 1" width="100%"> | <img src="docs/screenshots/advanced-series.png" alt="级数 1/n² → π²/6" width="100%"> |
+
+| 逆矩阵 | 根式系数方程组 |
+|---|---|
+| <img src="docs/screenshots/advanced-matrix.png" alt="逆矩阵" width="100%"> | <img src="docs/screenshots/advanced-radical.png" alt="链式等式根式方程组闭式解" width="100%"> |
+
+| 大整数阶乘 |
+|---|
+| <img src="docs/screenshots/advanced-bigint.png" alt="100! 精确大整数" width="100%"> |
+
+## AI 功能
+
+| AI 工作区（浅色） | AI 工作区（深色） |
+|---|---|
+| <img src="docs/screenshots/ai-light.png" alt="AI 答案、推导与对话" width="100%"> | <img src="docs/screenshots/ai-dark.png" alt="深色主题 AI 工作区" width="100%"> |
+
+<p align="center"><img src="docs/screenshots/ai-config.png" alt="AI 配置面板" width="100%"></p>
+
+> 右上角 `AI` 切换 AI 工作区；首次使用在「AI 配置」中填写接口地址、API Key 与模型并保存。
+> 编辑算式后点击「交由 AI 处理」，答案写入原有答案区并以 LaTeX 排版（带标签、根号与分式），思考与工具调用默认折叠，推导流式呈现。
+> 下方输入框可继续追问；算式变更后可选择追加到当前会话或开启新对话。
+
 ## 输入示例
 
 | 输入 | 结果 |
@@ -75,6 +105,9 @@
 | `∫₀¹ log(x)dx`（定积分 0→1） | `-1`，端点奇性以单侧极限处理 |
 | `(-1)^(n+1)/n`（级数 1→∞） | `log(2)`，欧拉变换加速 |
 | `sin(x)=x/50` | 给出全部 31 个实根 |
+| `lim_{x→0} sin(x)/x`（极限） | `1` |
+| `1/n^2`（n=1→∞ 求和） | `π²/6` |
+| `−√3(x−2√3)=y=√3z; √3x−3y−√3z+6=0`（链式根式方程组）| `(x,y,z) = (6√3/5, 12/5, 4√3/5)`，闭式根式解 |
 | `[[1,2],[3,4]]`（逆矩阵） | `[[-2, 1], [3/2, -1/2]]` |
 
 完整能力边界与已知限制见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#已知限制)。
@@ -89,6 +122,7 @@
 npm test              # 静态仓库审计（无需浏览器）
 npm run test:truth    # 613 道 SymPy/mpmath 独立真值题（需 Playwright + Chromium）
 npm run test:e2e      # GUI 端到端测试
+npm run test:ai       # AI 工作区测试（mock 流式响应，无外部请求）
 npm run verify        # 执行以上全部
 ```
 
@@ -99,7 +133,7 @@ PLXT-MathSolver/
 ├── index.html              应用入口
 ├── assets/brand.svg        固定的 W3C SVG 字标
 ├── css/                    界面样式与公式盒样式
-├── js/                     求解内核、精确层、模型、渲染、编辑器、键盘、绘图、LaTeX、i18n
+├── js/                     求解内核、精确层、模型、渲染、编辑器、键盘、绘图、LaTeX、i18n、AI 集成
 ├── vendor/                 math.js 3.29.1 / KaTeX 0.16.11（本地打包）
 ├── docs/                   架构、测试、截图与本地徽章
 ├── tests/                  静态审计、真值表、判定器、端到端测试

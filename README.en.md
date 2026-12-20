@@ -5,10 +5,11 @@
 <h1 align="center">PLXT MathSolver</h1>
 
 <p align="center"><strong>Offline structured math input with exact answers and verified derivations</strong><br>
-Open <code>index.html</code> to begin. No installation, no build step, no network.</p>
+Open <code>index.html</code> to begin. No installation, no build step. The offline solver needs no network;
+the optional AI workspace accesses the network only on an explicit user request.</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v1.1.1"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v2.0.0"></a>
   <a href="docs/TESTING.md"><img src="docs/badges/tests.svg" alt="613 tests passing"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT license"></a>
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/offline.svg" alt="offline"></a>
@@ -27,10 +28,11 @@ Open <code>index.html</code> to begin. No installation, no build step, no networ
 
 ## Features
 
-- **Fully offline**: all runtime files and fonts are bundled locally; zero external requests and zero runtime dependencies.
+- **Offline solver core**: all runtime files and fonts are bundled locally; solving makes no external requests and needs zero runtime dependencies.
 - **Structured input**: formulas are clickable box trees (fractions, radicals, powers, matrices, systems), not photo recognition or text guessing.
 - **Exactness first**: large integers retain every digit through BigInt; radicals, π/e, complex principal values and polynomial complex roots stay in closed form.
 - **Verifiable steps**: every derivation step carries machine-checkable evidence; numerical solutions and complete root searches are explicitly labelled.
+- **Optional AI workspace**: user-supplied Base URL, API Key, model and reasoning effort; OpenAI-compatible, Anthropic and Gemini streaming protocols; configuration stored only in this browser. The AI submits answers, draws charts, computes locally and asks clarifying questions through tools; answers reuse the native answer area and are typeset with KaTeX into a readable form (e.g. `(x,y,z) = (6√3/5, 12/5, 4√3/5)`), thinking and tool calls are collapsed by default, reasoning streams, and multi-turn conversations with session management are supported.
 - **Bilingual and themed**: interface text is fully translated between Chinese and English; themes change only colours, and the brand mark remains fixed.
 
 ## Capabilities
@@ -66,6 +68,36 @@ The repository can also be deployed to GitHub Pages: push to `main` and select *
 
 <p align="center"><img src="docs/screenshots/brand-lock.png" alt="Fixed brand: the same wordmark in light and dark themes" width="100%"></p>
 
+## Computation showcase
+
+Real results from the solver on complex / advanced expressions (each input matches its answer; all drawn from the independent ground-truth set).
+
+| Limit | Infinite series |
+|---|---|
+| <img src="docs/screenshots/advanced-limit.png" alt="Limit lim_{x→0} sin(x)/x → 1" width="100%"> | <img src="docs/screenshots/advanced-series.png" alt="Series 1/n² → π²/6" width="100%"> |
+
+| Inverse matrix | Radical-coefficient system |
+|---|---|
+| <img src="docs/screenshots/advanced-matrix.png" alt="Inverse matrix" width="100%"> | <img src="docs/screenshots/advanced-radical.png" alt="Closed-form solution of a chained radical-coefficient system" width="100%"> |
+
+| Big-integer factorial |
+|---|
+| <img src="docs/screenshots/advanced-bigint.png" alt="100! exact big integer" width="100%"> |
+
+## AI workspace
+
+| AI workspace (light) | AI workspace (dark) |
+|---|---|
+| <img src="docs/screenshots/ai-light.png" alt="AI answer, reasoning and chat" width="100%"> | <img src="docs/screenshots/ai-dark.png" alt="AI workspace in dark theme" width="100%"> |
+
+<p align="center"><img src="docs/screenshots/ai-config.png" alt="AI configuration panel" width="100%"></p>
+
+> Use `AI` in the top bar to switch to the AI workspace. On first use, open "AI Configuration",
+> enter an endpoint, API Key and model, then save. After editing a formula, click "Ask AI":
+> the answer is written into the native answer area and typeset with LaTeX (labels, radicals and
+> fractions), thinking and tool calls are collapsed by default, and reasoning streams. Use the input
+> box for follow-ups; after a formula change choose to append to the current session or start a new one.
+
 ## Input examples
 
 | Input | Result |
@@ -75,6 +107,9 @@ The repository can also be deployed to GitHub Pages: push to `main` and select *
 | `∫₀¹ log(x)dx` (definite, 0→1) | `-1`, endpoint singularity handled by a one-sided limit |
 | `(-1)^(n+1)/n` (series, 1→∞) | `log(2)`, accelerated by Euler transformation |
 | `sin(x)=x/50` | all 31 real roots |
+| `lim_{x→0} sin(x)/x` (limit) | `1` |
+| `1/n^2` (sum n=1→∞) | `π²/6` |
+| `−√3(x−2√3)=y=√3z; √3x−3y−√3z+6=0` (chained radical system) | `(x,y,z) = (6√3/5, 12/5, 4√3/5)`, closed-form radical solution |
 | `[[1,2],[3,4]]` (inverse matrix) | `[[-2, 1], [3/2, -1/2]]` |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#known-limitations) for the full capability boundary and known limitations.
@@ -89,6 +124,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#known-limitations) for the full 
 npm test              # static repository audit (no browser required)
 npm run test:truth    # 613 independent SymPy/mpmath ground-truth problems (Playwright + Chromium)
 npm run test:e2e      # GUI end-to-end tests
+npm run test:ai       # AI workspace tests (mock streaming, no external requests)
 npm run verify        # run all of the above
 ```
 
@@ -99,7 +135,7 @@ PLXT-MathSolver/
 ├── index.html              Application entry point
 ├── assets/brand.svg        Fixed W3C SVG wordmark
 ├── css/                    Interface and formula-box styles
-├── js/                     Solving kernel, exact layer, model, rendering, editor, keypad, plotting, LaTeX, i18n
+├── js/                     Solving kernel, exact layer, model, rendering, editor, keypad, plotting, LaTeX, i18n, AI integration
 ├── vendor/                 math.js 3.29.1 / KaTeX 0.16.11 (bundled locally)
 ├── docs/                   Architecture, testing, screenshots and local badges
 ├── tests/                  Static audit, truth table, judge, end-to-end tests
