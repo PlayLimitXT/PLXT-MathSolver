@@ -1,5 +1,18 @@
 # Release Summary / 发布说明
 
+## v2.0.1 — 2026-12-29
+
+BugFix release on top of v2.0.0. The offline solver and AI workspace interfaces are unchanged;
+this release corrects AI answer rendering, documentation screenshots and implicit multiplication
+serialization on LaTeX import. See [CHANGELOG.md](CHANGELOG.md) for the full fix list.
+
+| Suite | Command | Result |
+|---|---|---|
+| Static audit | `npm test` | AUDIT_OK |
+| Independent oracle | `npm run test:truth` | 612 strict pass + 1 parametric, 0 wrong, 0 gap |
+| GUI end-to-end | `npm run test:e2e` | 13/13 pass |
+| AI workspace | `npm run test:ai` | 93/93 pass, 0 page errors, 0 external requests |
+
 ## v2.0.0 — 2026-12-20
 
 Current release of PLXT MathSolver. This release adds an optional AI workspace alongside

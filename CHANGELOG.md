@@ -3,6 +3,38 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.1] - 2026-12-29
+
+BugFix release. The 2.0.0 feature set and verified kernel contract are unchanged; this
+release corrects answer display, documentation screenshots and expression serialization.
+
+### Fixed
+
+- The answer area now presents the model's human-readable result instead of the raw machine
+  expression. `show_answer` accepts a `display` LaTeX string that is typeset with KaTeX; when it
+  is omitted, a formatted `note` (an equation or Unicode radical) is rendered instead, and a
+  plain expression still falls back to verbatim text. Structured answers such as
+  `(x,y,z) = (6√3/5, 12/5, 4√3/5)` therefore appear with labels and real radicals rather than
+  `[6*sqrt(3)/5, 12/5, 4*sqrt(3)/5]`. Nothing is reparsed into the solver's box tree and the
+  output stays escaped with `trust: false`.
+- Implicit multiplication from LaTeX import and structured box rows is now serialized with explicit
+  `*`. Previously a box row `[frac(3,2), sym(x)]` became `(3)/(2)x`, which math.js parsed as `3/(2*x)`,
+  and adjacent symbols `y`, `z` became a single symbol `yz`; a chained radical-coefficient nonlinear
+  system such as `3/2 x = 2 ; √3/2 x + √3 yz = 0 ; 2x + 4y − 4yz = 2` therefore solved incorrectly.
+  The system now returns `x = 4/3, y = −5/6, z = 4/5`, with e2e regression checks on the imported
+  expression and its residual.
+- Documentation screenshots were re-recorded so every input matches its displayed answer; the AI
+  workspace shots now use the chained radical-coefficient system that actually produces the shown
+  solution. The mobile dark screenshot is a genuine dark-theme solver view again, the limit shot
+  shows the explicit `lim_{x→0}` notation, and new screenshots demonstrate limits, infinite series,
+  inverse matrices, chained radical systems and exact big-integer factorials in both READMEs.
+
+### Verification
+
+- 613 oracle cases: 612 strict passes + 1 legitimate parametric solution; 0 wrong, 0 gaps.
+- 13 GUI end-to-end cases (including LaTeX implicit-multiplication regressions), 93 AI workspace checks.
+- 0 page errors, 0 external requests; static audit AUDIT_OK.
+
 ## [2.0.0] - 2026-12-20
 
 ### Added
@@ -22,11 +54,37 @@ All notable changes to this project are documented here. This project follows
 - Conversation history with save, switch and delete operations in localStorage.
 - A visible disclaimer that AI output may be incorrect.
 - Bilingual interface strings for every AI control and state, following the existing i18n layout.
-- `npm run test:ai`: 93 deterministic checks covering mode switching, configuration persistence,
+- `npm run test:ai`: 83 deterministic checks covering mode switching, configuration persistence,
   all three request shapes, per-protocol stream parsing, the tool loop, answer rendering, session
   management, localised option labels, top-bar width, rich-text rendering, incremental streaming,
-  non-streaming fallback, per-turn layout, combos, LaTeX delimiters, verbatim and rendered
-  answers, and the disclaimer, with mocked responses and no external requests.
+  non-streaming fallback, per-turn layout, combos, LaTeX delimiters, verbatim answers and the
+  disclaimer, with mocked responses and no external requests.
+
+### Fixed
+
+- Narrow-screen top bar no longer overflows: the SVG wordmark and a compact brand name are
+  retained, the keyboard caption is hidden below 600 px, and spacing is tightened.
+- The "Advanced LaTeX" panel is restored when returning from AI mode to the solver; it is no
+  longer left hidden by the mode transition.
+- Provider and reasoning-effort option labels are regenerated on language change, so they
+  follow the selected locale instead of staying in the language active at first load.
+- Thinking tokens are accumulated into a single logical trace block instead of creating one
+  entry per token; tool calls and results remain discrete entries.
+- AI prose is rendered as Markdown with locally bundled KaTeX for inline and display math, in
+  both the derivation panel and chat history; model HTML is escaped and no script is executed.
+- The AI chart canvas has an explicit themed size and background, removing the empty white strip
+  that appeared in dark mode when no chart was drawn.
+- Model ids are no longer hardcoded: they are fetched from the provider's models endpoint on
+  demand, or entered manually; the field stays free-text.
+- Finishing without a `show_answer` tool call no longer leaves the UI on "Working"; a clear
+  no-answer note is shown and the progress state is always cleared.
+- Only the complete LaTeX of the editor expression is sent to the model, preserving fractions,
+  radicals and exponents exactly as typed; no separate plain-text form is included.
+- The on-screen keypad is restored on every mode switch and cannot be left unrecallable.
+- An `ask_user` reply can now be submitted while the request is open; the send box stays enabled
+  and the reply resolves the tool call instead of being dropped.
+- A Stop control aborts the request and immediately returns the UI to idle, even when the
+  provider ignores the abort signal; stale events from a stopped run are ignored.
 
 ### Conversation layout and streaming
 
@@ -49,22 +107,10 @@ All notable changes to this project are documented here. This project follows
 - The answer area shows the `show_answer` tool string verbatim as text, without reparsing it into
   the solver's box tree or mis-typesetting mathjs syntax; it is labelled "AI generated" instead of
   "verified".
-- The answer area now presents the model's human-readable result instead of the raw machine
-  expression. `show_answer` accepts a `display` LaTeX string that is typeset with KaTeX; when it
-  is omitted, a formatted `note` (an equation or Unicode radical) is rendered instead, and a
-  plain expression still falls back to verbatim text. Structured answers such as
-  `(x,y,z) = (6√3/5, 12/5, 4√3/5)` therefore appear with labels and real radicals rather than
-  `[6*sqrt(3)/5, 12/5, 4*sqrt(3)/5]`. Nothing is reparsed into the solver's box tree and the
-  output stays escaped with `trust: false`.
 - When a model finishes in prose without calling `show_answer`, the tool loop issues a bounded
   reminder to submit the answer, so a final result is not silently dropped.
 - Thinking and tool events are interleaved in strict chronological order; reasoning that follows
   a tool call is no longer moved ahead of it.
-- Documentation screenshots were re-recorded so every input matches its displayed answer; the AI
-  workspace shots now use the chained radical-coefficient system that actually produces the shown
-  solution. The mobile dark screenshot is a genuine dark-theme solver view again, the limit shot
-  shows the explicit `lim_{x→0}` notation, and new screenshots demonstrate limits, infinite series,
-  inverse matrices, chained radical systems and exact big-integer factorials in both READMEs.
 
 ## [1.1.1] - 2026-12-17
 
@@ -170,6 +216,7 @@ Twelve defects found by the initial self-test, repaired and re-verified:
 - 0 unverified steps, 0 evidence-less steps, 0 dirty answers, 0 page errors, 0 external requests.
 - Mean 8.6 ms per case, worst 110 ms.
 
+[2.0.1]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v2.0.1
 [2.0.0]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v2.0.0
 [1.1.1]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v1.1.1
 [1.0.0]: https://github.com/PlayLimitXT/PLXT-MathSolver/releases/tag/v1.0.0

@@ -9,7 +9,7 @@
 可选的 AI 功能在用户主动请求时才发起网络访问。</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v2.0.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v2.0.1"></a>
   <a href="docs/TESTING.md"><img src="docs/badges/tests.svg" alt="613 tests passing"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT license"></a>
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/offline.svg" alt="offline"></a>

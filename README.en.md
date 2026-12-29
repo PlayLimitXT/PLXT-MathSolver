@@ -9,7 +9,7 @@ Open <code>index.html</code> to begin. No installation, no build step. The offli
 the optional AI workspace accesses the network only on an explicit user request.</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v2.0.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/version.svg" alt="release v2.0.1"></a>
   <a href="docs/TESTING.md"><img src="docs/badges/tests.svg" alt="613 tests passing"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT license"></a>
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/offline.svg" alt="offline"></a>

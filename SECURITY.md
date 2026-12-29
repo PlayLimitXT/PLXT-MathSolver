@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 2.0.0 | ✅ |
-| < 2.0.0 | ❌ (older releases are unsupported) |
+| 2.0.1 | ✅ |
+| < 2.0.1 | ❌ (older releases are unsupported) |
 
 ## Reporting a vulnerability
 

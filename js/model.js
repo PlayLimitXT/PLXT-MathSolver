@@ -541,16 +541,23 @@
         default: return '';
       }
     });
-    /* Adjacent structural groups mean multiplication: two matrices side by
-       side (A B = b), or a bracketed group followed by a matrix. math.js
-       would otherwise reject "[[1,2]][[x]]" as a syntax error. */
+    /* Adjacent operands mean multiplication. Implicit multiplication in
+       math.js binds tighter than division and merges letter runs, so a box
+       row such as [frac(3,2), sym(x)] would serialize to "(3)/(2)x" and be
+       parsed as 3/(2*x), while [sym(y), sym(z)] would become one symbol "yz".
+       Emit explicit "*" between every pair of adjacent factor-like nodes;
+       never between an operator/punctuation and an operand. Function-call
+       notation (a symbol directly before a parenthesised group) is preserved. */
     var GROUP = ['matrix', 'paren', 'abs', 'set', 'pow', 'sqrt', 'fn', 'frac', 'big', 'system'];
+    var ATOM = ['num', 'sym', 'pow', 'sqrt', 'fn', 'frac'];
     var out = '';
     for (var ri = 0; ri < r.length; ri++) {
       if (ri > 0 && out && pieces[ri]) {
         var pv = r[ri - 1].t, cv = r[ri].t;
         if (GROUP.indexOf(pv) >= 0 && GROUP.indexOf(cv) >= 0) out += '*';
         else if ((pv === 'num' || pv === 'sym') && cv === 'matrix') out += '*';
+        else if (ATOM.indexOf(pv) >= 0 && ATOM.indexOf(cv) >= 0) out += '*';
+        else if (GROUP.indexOf(pv) >= 0 && (cv === 'sym' || cv === 'num')) out += '*';
       }
       out += pieces[ri];
     }

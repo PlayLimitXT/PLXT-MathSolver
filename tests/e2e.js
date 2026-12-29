@@ -67,6 +67,48 @@ const CHROME = process.env.PLXT_CHROME ||
     return { before, after, unchangedBrand: before.logo === after.logo };
   });
 
+  /* LaTeX import must emit explicit multiplication for adjacent factors.
+     A box row [frac(3,2), sym(x)] serialized as "(3)/(2)x" was parsed by
+     math.js as 3/(2*x), and "yz" as one symbol, corrupting nonlinear systems. */
+  const latex = await p.evaluate(() => {
+    const T = window.__PLXT_TEST__, L = window.PLXT.latex, M = window.PLXT.model;
+    const math = window.math;
+    const tex = '\\begin{cases}\\frac{3}{2}x=2\\\\\\frac{\\sqrt{3}}{2}x+\\sqrt{3}yz=0\\\\2x+4y-4yz=2\\end{cases}';
+    const target = { x: 4 / 3, y: -5 / 6, z: 4 / 5 };
+    const row = L.fromLatex(tex);
+    const expr = M.rowToExpr(row);
+    T.editor().loadRow(Array.isArray(row) ? row : [row], 'solve', {});
+    T.solve();
+    const answer = document.getElementById('answerMath').textContent;
+    /* Independent residual check of the exact expected solution in the
+       imported expression, plus an independent residual check of the
+       reported answer string. */
+    const eqs = expr.split(' ; ');
+    const residual = eqs.reduce((s, eq) => {
+      const parts = eq.split('=');
+      if (parts.length !== 2) return Infinity;
+      try {
+        return s + Math.abs(math.compile('(' + parts[0] + ')-(' + parts[1] + ')').evaluate(target));
+      } catch (e) { return Infinity; }
+    }, 0);
+    const cases = [
+      ['\\frac{3}{2}x', 2],
+      ['\\frac{1}{2}xy', -5 / 9],
+      ['\\frac{\\sqrt{3}}{2}x+\\sqrt{3}yz', 0],
+      ['2x+4y-4yz', 2],
+      ['x^2y', -40 / 27],
+      ['\\sqrt{3}yz', -2 * Math.sqrt(3) / 3]
+    ];
+    const variants = cases.map(([t, want]) => {
+      const e = M.rowToExpr(L.fromLatex(t));
+      let got = NaN;
+      try { got = math.compile(e).evaluate(target); } catch (err) {}
+      return { tex: t, expr: e, ok: Math.abs(got - want) < 1e-9 };
+    });
+    const direct = window.PLXT.solver.solve({ op: 'solve', expr: expr, params: {} });
+    return { expr, answer, direct: direct && direct.answer, residual, variants };
+  });
+
   /* Turn the collected diagnostics into a real gate: any typesetting error,
      error card, machine-step leak, dirty token, missing formula node, broken
      brand lock or runtime/network anomaly fails the run with a non-zero exit. */
@@ -79,6 +121,12 @@ const CHROME = process.env.PLXT_CHROME ||
     if (r.linear) failed.push(r.e + ': raw LaTeX / Infinity / undefined in answer');
     if (!r.nodes) failed.push(r.e + ': no formula nodes rendered');
   });
+  if (latex.residual > 1e-9) failed.push('LaTeX cases imported expression misparsed (residual ' + latex.residual + ')');
+  if (!/4\s*\/\s*3/.test(latex.direct || '') || !/5\s*\/\s*6/.test(latex.direct || '') ||
+      !/4\s*\/\s*5/.test(latex.direct || '')) {
+    failed.push('LaTeX chained radical system answer wrong: ' + latex.direct);
+  }
+  latex.variants.forEach(v => { if (!v.ok) failed.push('implicit multiplication wrong: ' + v.tex + ' -> ' + v.expr); });
   if (!ui.unchangedBrand) failed.push('brand changed on theme/language toggle');
   if (ui.after.lang !== 'en' || ui.after.theme !== 'dark') {
     failed.push('language/theme toggle did not apply before snapshot');
